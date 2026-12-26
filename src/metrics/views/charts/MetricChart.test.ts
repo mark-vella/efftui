@@ -3,7 +3,7 @@ import { Array, DateTime, Duration, Option, Record } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
 import { noHistory, recordSnapshot } from "@efftui/metrics/history.ts"
-import type { MetricHistory } from "@efftui/metrics/history.ts"
+import type { MetricHistory, SeriesHistory } from "@efftui/metrics/history.ts"
 import { toMetricViews } from "@efftui/metrics/metric-view.ts"
 import type { MetricView } from "@efftui/metrics/metric-view.ts"
 import { counter, frequency, gauge, observedHistogram, summary } from "@efftui/testing/metrics-app.ts"
@@ -24,7 +24,6 @@ import {
 } from "./MetricChart.ts"
 import { chartsSplit, ChartsSplit } from "@efftui/ui/layout-budget.ts"
 import { wrapSegments } from "@efftui/metrics/text.ts"
-import type { SeriesHistory } from "@efftui/metrics/history.ts"
 import { rowText } from "@efftui/metrics/Run.ts"
 
 const latency = (

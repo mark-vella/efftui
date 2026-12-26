@@ -86,7 +86,7 @@ const nativeComponents = (llvm: ReadonlyArray<Component>) => [
   }),
   nested({
     name: "zlib",
-    version: Option.some("1.3.2"),
+    version: Option.some("1.4"),
     license: "Zlib",
     copyright: ["Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler"],
     source: "https://zlib.net",
@@ -153,7 +153,7 @@ const nativePackage = (
 ) =>
   npm({
     name,
-    version: "0.9.12",
+    version: "0.9.19",
     license: "MIT",
     copyright: opentui,
     source: "https://github.com/anomalyco/opentui",
@@ -226,28 +226,28 @@ const treeSitterIcu = nested({
 export const inventory: ReadonlyArray<Package> = [
   npm({
     name: "@effect/atom-react",
-    version: "4.1.7",
+    version: "4.2.2",
     license: "MIT",
     copyright: ["Copyright (c) 2023-present The Contributors"],
     source: "https://github.com/Effect-TS/effect"
   }),
   npm({
     name: "@effect/platform-bun",
-    version: "4.1.7",
+    version: "4.2.2",
     license: "MIT",
     copyright: effectful,
     source: "https://github.com/Effect-TS/effect"
   }),
   npm({
     name: "@effect/platform-node-shared",
-    version: "4.1.7",
+    version: "4.2.2",
     license: "MIT",
     copyright: effectful,
     source: "https://github.com/Effect-TS/effect"
   }),
   npm({
     name: "@opentui/core",
-    version: "0.9.12",
+    version: "0.9.19",
     license: "MIT",
     copyright: opentui,
     source: "https://github.com/anomalyco/opentui",
@@ -373,28 +373,28 @@ export const inventory: ReadonlyArray<Package> = [
   nativePackage("@opentui/core-linux-x64", Option.some(["linux-x64"]), "libopentui.so", linuxNative),
   npm({
     name: "@opentui/keymap",
-    version: "0.9.12",
+    version: "0.9.19",
     license: "MIT",
     copyright: opentui,
     source: "https://github.com/anomalyco/opentui"
   }),
   npm({
     name: "@opentui/react",
-    version: "0.9.12",
+    version: "0.9.19",
     license: "MIT",
     copyright: opentui,
     source: "https://github.com/anomalyco/opentui"
   }),
   npm({
     name: "@xstate/effect",
-    version: "1.0.0-beta.3",
+    version: "1.0.0-beta.7",
     license: "MIT",
     copyright: xstate,
     source: "https://github.com/statelyai/xstate"
   }),
   npm({
     name: "effect",
-    version: "4.1.7",
+    version: "4.2.2",
     license: "MIT",
     copyright: effectful,
     source: "https://github.com/Effect-TS/effect",
@@ -405,6 +405,7 @@ export const inventory: ReadonlyArray<Package> = [
       "dist/crypto/internal/chacha.js",
       "dist/encoding/Ini.js",
       "dist/encoding/Toml.js",
+      "dist/encoding/Yaml.js",
       "dist/http/Cookies.js",
       "dist/http/FindMyWay/internal/queryString.js",
       "dist/http/FindMyWay/internal/router.js",
@@ -521,6 +522,14 @@ export const inventory: ReadonlyArray<Package> = [
         copyright: ["Copyright (c) 2012 Michelle Tilley"],
         source: "https://github.com/BinaryMuse/toml-node",
         texts: committed("toml/LICENSE")
+      }),
+      nested({
+        name: "yaml",
+        version: Option.some("2.9.0"),
+        license: "ISC",
+        copyright: ["Copyright Eemeli Aro <eemeli@gmail.com>"],
+        source: "https://github.com/eemeli/yaml",
+        texts: committed("yaml/LICENSE")
       })
     ]
   }),
@@ -530,11 +539,7 @@ export const inventory: ReadonlyArray<Package> = [
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: [
-      "cjs/react-jsx-dev-runtime.development.js",
-      "cjs/react-jsx-runtime.development.js",
-      "cjs/react.development.js"
-    ]
+    accounts: ["cjs/react-jsx-runtime.production.js", "cjs/react.production.js"]
   }),
   npm({
     name: "react-devtools-core",
@@ -615,7 +620,7 @@ export const inventory: ReadonlyArray<Package> = [
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: ["cjs/react-reconciler-constants.development.js", "cjs/react-reconciler.development.js"]
+    accounts: ["cjs/react-reconciler-constants.production.js", "cjs/react-reconciler.production.js"]
   }),
   npm({
     name: "scheduler",
@@ -623,7 +628,7 @@ export const inventory: ReadonlyArray<Package> = [
     license: "MIT",
     copyright: meta,
     source: "https://github.com/facebook/react",
-    accounts: ["cjs/scheduler.development.js"]
+    accounts: ["cjs/scheduler.production.js"]
   }),
   npm({
     name: "web-tree-sitter",
@@ -636,7 +641,7 @@ export const inventory: ReadonlyArray<Package> = [
   }),
   npm({
     name: "xstate",
-    version: "6.0.0-beta.7",
+    version: "6.0.0-beta.15",
     license: "MIT",
     copyright: xstate,
     source: "https://github.com/statelyai/xstate"

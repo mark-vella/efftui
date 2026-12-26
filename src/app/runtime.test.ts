@@ -26,6 +26,7 @@ import { Socket } from "effect/socket"
 import { TestClock, TestConsole } from "effect/testing"
 
 import { AppConfig } from "@efftui/config/AppConfig.ts"
+import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { DebugAuthority, DebuggerChange, DetachReason } from "@efftui/debugger/DebugAuthority.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
@@ -61,7 +62,7 @@ const onAppLayer = Effect.fnUntraced(function* <A, E>(
 const connectApp = (url: string) =>
   Socket.makeWebSocket(url).pipe(
     Effect.flatMap((socket) => socket.reader),
-    Effect.provide(Socket.layerWebSocketConstructorGlobal)
+    Effect.provide(layerWebSocketConstructor)
   )
 
 const logFileOnceItHas = (logFile: string, message: string) =>

@@ -63,6 +63,9 @@ One layer streams every span and metric the program makes; `?name=` is what the 
 connects once, when the layer starts, so start efftui first. To debug, run the program with `--inspect` and attach with
 `ctrl+x d a`; [Debug a running program](https://github.com/mark-vella/efftui/blob/main/docs/debugging.md) walks through it.
 
+On Bun with effect 4.2.2, a large burst of spans can stall the connection.
+[Limitations](https://github.com/mark-vella/efftui/blob/main/docs/limitations.md) has a workaround.
+
 ## Themes
 
 The 22 themes Omarchy v4.0.4 ships and five editor themes are built in. `ctrl+x t` previews each one as you move to it,

@@ -1,7 +1,7 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { createEffectActor, setupEffect } from "@xstate/effect"
-import type { Pull } from "effect"
+import type { Pull, Scope } from "effect"
 import {
   Array,
   Context,
@@ -24,7 +24,6 @@ import {
   Sink,
   Stream
 } from "effect"
-import type { Scope } from "effect"
 import { Sse } from "effect/encoding"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"

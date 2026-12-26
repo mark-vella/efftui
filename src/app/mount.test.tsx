@@ -47,6 +47,7 @@ import {
 } from "@efftui/debugger/InspectorClient.ts"
 import { spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { demo } from "@efftui/demo/program.ts"
+import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
@@ -219,7 +220,7 @@ const nanosNow = () => BigInt(DateTime.toEpochMillis(DateTime.nowUnsafe())) * 1_
 const connectRawApp = (port: number, name: string) =>
   Socket.makeWebSocket(`ws://localhost:${port}/?name=${name}`).pipe(
     Effect.flatMap((socket) => socket.reader),
-    Effect.provide(Socket.layerWebSocketConstructorGlobal)
+    Effect.provide(layerWebSocketConstructor)
   )
 
 const closeCodeOf = (error: Socket.SocketError) =>

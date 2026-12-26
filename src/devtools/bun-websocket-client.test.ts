@@ -1,0 +1,43 @@
+import { expect } from "bun:test"
+import { Array, Deferred, Effect, Ref, String } from "effect"
+import { Socket } from "effect/socket"
+
+import { it } from "@efftui/testing/effect-test.ts"
+import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
+import * as BunWebSocketServer from "./bun-websocket-server.ts"
+
+const frame = String.repeat(1024)("x")
+const frames = 1024
+
+it.live("a client that writes 1 MiB without pausing delivers every frame", () =>
+  Effect.gen(function* () {
+    const server = yield* BunWebSocketServer.make(0)
+    const received = yield* Ref.make(0)
+    const delivered = yield* Deferred.make<void>()
+
+    yield* server
+      .run((socket) =>
+        Socket.readerString(socket).pipe(
+          Effect.flatMap((pull) =>
+            pull.pipe(
+              Effect.flatMap((batch) => Ref.updateAndGet(received, (count) => count + batch.length)),
+              Effect.flatMap((count) => (count === frames ? Deferred.succeed(delivered, undefined) : Effect.void)),
+              Effect.forever
+            )
+          ),
+          Effect.scoped,
+          Effect.ignore
+        )
+      )
+      .pipe(Effect.forkScoped)
+
+    const client = yield* Socket.makeWebSocket(`ws://127.0.0.1:${server.address.port}`)
+    yield* client.reader
+    const writer = yield* client.writer
+
+    yield* Effect.forEach(Array.replicate(frame, frames), (data) => writer.write(data), { discard: true })
+    yield* Deferred.await(delivered)
+
+    expect(yield* Ref.get(received)).toBe(frames)
+  }).pipe(Effect.provide(layerWebSocketConstructor))
+)

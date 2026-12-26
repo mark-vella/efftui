@@ -1,8 +1,7 @@
-import { BunCrypto, BunServices } from "@effect/platform-bun"
+import { BunCrypto, BunHttpServer, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { Array, Effect, FileSystem, Layer, Option, Order, Predicate, Redacted, Schema, Stream } from "effect"
 import { Headers } from "effect/http"
-import { BunHttpServer } from "@effect/platform-bun"
 
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"

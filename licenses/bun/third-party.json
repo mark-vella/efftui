@@ -1,14 +1,14 @@
 {
   "bun": {
-    "version": "1.4.2",
-    "commit": "744846f844374847c902b5e7fd59b4342a51ef99"
+    "version": "1.5.0",
+    "commit": "9749a871ac9f4fec0bc51eea60116890314e5e37"
   },
   "components": [
     {
       "name": "boringssl",
       "kind": "dependency",
-      "version": "41bf9b59c2ebf277a7aa427e1ecad5cc80dd4d4f",
-      "source": "https://github.com/oven-sh/boringssl/tree/41bf9b59c2ebf277a7aa427e1ecad5cc80dd4d4f",
+      "version": "3b0ec9f1c48faf732ff266a876053a503da3cb2d",
+      "source": "https://github.com/oven-sh/boringssl/tree/3b0ec9f1c48faf732ff266a876053a503da3cb2d",
       "license": "Apache-2.0",
       "targets": [
         "darwin-arm64",
@@ -35,68 +35,6 @@
       ]
     },
     {
-      "name": "brotli",
-      "kind": "dependency",
-      "version": "v1.1.0",
-      "source": "https://github.com/google/brotli/tree/ed738e842d2fbdf2d6459e39267a633c4a9b2f5d",
-      "license": "MIT",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/brotli/LICENSE",
-          "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
-        }
-      ]
-    },
-    {
-      "name": "cares",
-      "kind": "dependency",
-      "version": "c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab",
-      "source": "https://github.com/c-ares/c-ares/tree/c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab",
-      "license": "MIT",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/cares/AUTHORS",
-          "sha256": "10274d04e1aa59b340e84dbef26550bfc9827fc70908f78bfa755e1a8729939b"
-        },
-        {
-          "path": "third-party/dependency/cares/LICENSE.md",
-          "sha256": "460f5e768fda3752ca2169a95df062578a10fb126bfd65f3b9b1a1bed2f84807"
-        }
-      ]
-    },
-    {
-      "name": "hdrhistogram",
-      "kind": "dependency",
-      "version": "be60a9987ee48d0abf0d7b6a175bad8d6c1585d1",
-      "source": "https://github.com/HdrHistogram/HdrHistogram_c/tree/be60a9987ee48d0abf0d7b6a175bad8d6c1585d1",
-      "license": "BSD-2-Clause OR CC0-1.0",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/hdrhistogram/COPYING.txt",
-          "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
-        },
-        {
-          "path": "third-party/dependency/hdrhistogram/LICENSE.txt",
-          "sha256": "93a583ec58cd981232ec6fab797ff6f17f350c97b83ae0700b2d9350c91028af"
-        }
-      ]
-    },
-    {
       "name": "highway",
       "kind": "dependency",
       "version": "2607d3b5b0113992fe84d3848859eae13b3b52c1",
@@ -111,108 +49,6 @@
         {
           "path": "third-party/dependency/highway/LICENSE",
           "sha256": "e340270d4f64384569a91d546acb5b094d69ce47f0c015db77abb74dc6f815af"
-        }
-      ]
-    },
-    {
-      "name": "libarchive",
-      "kind": "dependency",
-      "version": "ded82291ab41d5e355831b96b0e1ff49e24d8939",
-      "source": "https://github.com/libarchive/libarchive/tree/ded82291ab41d5e355831b96b0e1ff49e24d8939",
-      "license": "BSD-2-Clause AND BSD-3-Clause AND (CC0-1.0 OR OpenSSL OR Apache-2.0)",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/libarchive/COPYING",
-          "sha256": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229"
-        }
-      ]
-    },
-    {
-      "name": "libdeflate",
-      "kind": "dependency",
-      "version": "c8c56a20f8f621e6a966b716b31f1dedab6a41e3",
-      "source": "https://github.com/ebiggers/libdeflate/tree/c8c56a20f8f621e6a966b716b31f1dedab6a41e3",
-      "license": "MIT",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/libdeflate/COPYING",
-          "sha256": "4ad69099cb4374836fd27583d9991e2838cd86b6e4666ab26b2d32582c91e73a"
-        }
-      ]
-    },
-    {
-      "name": "libjpeg-turbo",
-      "kind": "dependency",
-      "version": "e352b02f794f701407b39af08576035ba3360d60",
-      "source": "https://github.com/libjpeg-turbo/libjpeg-turbo/tree/e352b02f794f701407b39af08576035ba3360d60",
-      "license": "IJG AND BSD-3-Clause AND Zlib",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/libjpeg-turbo/LICENSE.md",
-          "sha256": "e10114e6e40f3d0311c401ca25245ac5ef459a43c20f976fd63f03e816f5741f"
-        },
-        {
-          "path": "third-party/dependency/libjpeg-turbo/README.ijg",
-          "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6"
-        }
-      ]
-    },
-    {
-      "name": "libspng",
-      "kind": "dependency",
-      "version": "fb768002d4288590083a476af628e51c3f1d47cd",
-      "source": "https://github.com/randy408/libspng/tree/fb768002d4288590083a476af628e51c3f1d47cd",
-      "license": "BSD-2-Clause",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/libspng/LICENSE",
-          "sha256": "0622b0794d0fecde47d743f1bb70a03e6fdf082be8e71f39de672ed995d96ff9"
-        }
-      ]
-    },
-    {
-      "name": "libwebp",
-      "kind": "dependency",
-      "version": "b7e29b9d75bd31422b00c2a446d49d7af06c328d",
-      "source": "https://github.com/webmproject/libwebp/tree/4fa21912338357f89e4fd51cf2368325b59e9bd9",
-      "license": "BSD-3-Clause",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/libwebp/AUTHORS",
-          "sha256": "f251be89fd442bd9d701360730aea163cc8e2076ff03528f59267dc2c4f8b60a"
-        },
-        {
-          "path": "third-party/dependency/libwebp/COPYING",
-          "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
-        },
-        {
-          "path": "third-party/dependency/libwebp/PATENTS",
-          "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
         }
       ]
     },
@@ -235,28 +71,10 @@
       ]
     },
     {
-      "name": "lshpack",
-      "kind": "dependency",
-      "version": "8905c024b6d052f083a3d11d0a169b3c2735c8a1",
-      "source": "https://github.com/litespeedtech/ls-hpack/tree/8905c024b6d052f083a3d11d0a169b3c2735c8a1",
-      "license": "MIT",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/lshpack/LICENSE",
-          "sha256": "0490f9666828ad1b6b5503102e7ebbe491451b7174511f3b6255caa967caf955"
-        }
-      ]
-    },
-    {
       "name": "lsqpack",
       "kind": "dependency",
-      "version": "1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3",
-      "source": "https://github.com/litespeedtech/ls-qpack/tree/1e9c5b8e59f8161c54f168a570c8bfdc59ded0c3",
+      "version": "91567706c41c0d97ab8dc576873ecd472d7869fa",
+      "source": "https://github.com/litespeedtech/ls-qpack/tree/91567706c41c0d97ab8dc576873ecd472d7869fa",
       "license": "MIT",
       "targets": [
         "darwin-arm64",
@@ -266,15 +84,15 @@
       "files": [
         {
           "path": "third-party/dependency/lsqpack/LICENSE",
-          "sha256": "6b1aded50331e34502c8d2b00238c6146b1a54314ce94a5c5feb5d340a6d00d6"
+          "sha256": "bf66df64b9819a4f2b7093332e35111f16a1c013180b2c30dd456f682a9c63fd"
         }
       ]
     },
     {
       "name": "lsquic",
       "kind": "dependency",
-      "version": "3181911301b1aa4f54c1ed690901abc674ee08fb",
-      "source": "https://github.com/litespeedtech/lsquic/tree/3181911301b1aa4f54c1ed690901abc674ee08fb",
+      "version": "f52c00172e04f9b889ab9e28d21e5d1805133cfb",
+      "source": "https://github.com/litespeedtech/lsquic/tree/f52c00172e04f9b889ab9e28d21e5d1805133cfb",
       "license": "MIT AND BSD-3-Clause",
       "targets": [
         "darwin-arm64",
@@ -293,28 +111,10 @@
       ]
     },
     {
-      "name": "mimalloc",
-      "kind": "dependency",
-      "version": "6a64e1ba7f5b2130d4efccb67ec87fd0003f0f6a",
-      "source": "https://github.com/oven-sh/mimalloc/tree/6a64e1ba7f5b2130d4efccb67ec87fd0003f0f6a",
-      "license": "MIT",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/mimalloc/LICENSE",
-          "sha256": "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9"
-        }
-      ]
-    },
-    {
       "name": "nodejs",
       "kind": "dependency",
-      "version": "26.3.0",
-      "source": "https://github.com/nodejs/node/tree/b7e6a5d37e7a14ef0f2cc95214b95d66c4081415",
+      "version": "26.12.1",
+      "source": "https://github.com/nodejs/node/tree/bc2e01dcf6acd5cf7d169b5f26cf89abaaeb41f1",
       "license": "MIT AND BSD-3-Clause",
       "targets": [
         "darwin-arm64",
@@ -324,29 +124,10 @@
       "files": [
         {
           "path": "third-party/dependency/nodejs/LICENSE",
-          "sha256": "148eacf7863ef4329224a29398623077200a27194aa075569faf4a0a85566ca5"
+          "sha256": "8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c"
         }
       ],
-      "note": "Node.js 26.3.0 headers, including V8's, used for N-API and the V8 API; LICENSE is Node.js's at that tag"
-    },
-    {
-      "name": "picohttpparser",
-      "kind": "dependency",
-      "version": "066d2b1e9ab820703db0837a7255d92d30f0c9f5",
-      "source": "https://github.com/h2o/picohttpparser/tree/066d2b1e9ab820703db0837a7255d92d30f0c9f5",
-      "license": "MIT",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/dependency/picohttpparser/MIT.txt",
-          "sha256": "5946ea84ddc6bcd76a1310f0741fdf57fa2b50d001cf88c1624a9a7365528be4"
-        }
-      ],
-      "note": "No license file upstream; the SPDX License List text (license-list-data v3.29.0) with the copyright holders from its source file headers"
+      "note": "Node.js 26.12.1 headers, including V8's, used for N-API and the V8 API; LICENSE is Node.js's at that tag"
     },
     {
       "name": "rust-argon2",
@@ -373,8 +154,8 @@
     {
       "name": "sqlite",
       "kind": "dependency",
-      "version": "744846f844374847c902b5e7fd59b4342a51ef99",
-      "source": "https://github.com/oven-sh/bun/tree/744846f844374847c902b5e7fd59b4342a51ef99/src/jsc/bindings/sqlite",
+      "version": "9749a871ac9f4fec0bc51eea60116890314e5e37",
+      "source": "https://github.com/oven-sh/bun/tree/9749a871ac9f4fec0bc51eea60116890314e5e37/src/jsc/bindings/sqlite",
       "license": "blessing",
       "targets": [
         "linux-arm64",
@@ -408,8 +189,256 @@
       "note": "LGPL; its texts and sources are listed in sources.json"
     },
     {
+      "name": "brotli",
+      "kind": "port",
+      "version": "028fb5a23661f123017c060daa546b55cf4bde29",
+      "source": "https://github.com/google/brotli/tree/028fb5a23661f123017c060daa546b55cf4bde29",
+      "license": "MIT",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/brotli/LICENSE",
+          "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+        }
+      ],
+      "note": "Not linked; Bun's src/brotli derives from it. Texts at v1.2.0, the version Bun's source names"
+    },
+    {
+      "name": "cares",
+      "kind": "port",
+      "version": "c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab",
+      "source": "https://github.com/c-ares/c-ares/tree/c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab",
+      "license": "MIT",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/cares/AUTHORS",
+          "sha256": "10274d04e1aa59b340e84dbef26550bfc9827fc70908f78bfa755e1a8729939b"
+        },
+        {
+          "path": "third-party/port/cares/LICENSE.md",
+          "sha256": "460f5e768fda3752ca2169a95df062578a10fb126bfd65f3b9b1a1bed2f84807"
+        }
+      ],
+      "note": "Not linked; Bun's src/dns derives from it. Texts at the revision Bun 1.4.2 linked"
+    },
+    {
+      "name": "hdrhistogram",
+      "kind": "port",
+      "version": "be60a9987ee48d0abf0d7b6a175bad8d6c1585d1",
+      "source": "https://github.com/HdrHistogram/HdrHistogram_c/tree/be60a9987ee48d0abf0d7b6a175bad8d6c1585d1",
+      "license": "BSD-2-Clause OR CC0-1.0",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/hdrhistogram/COPYING.txt",
+          "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+        },
+        {
+          "path": "third-party/port/hdrhistogram/LICENSE.txt",
+          "sha256": "93a583ec58cd981232ec6fab797ff6f17f350c97b83ae0700b2d9350c91028af"
+        }
+      ],
+      "note": "Not linked; Bun's src/histogram derives from it. Texts at the revision Bun 1.4.2 linked"
+    },
+    {
+      "name": "libarchive",
+      "kind": "port",
+      "version": "ded82291ab41d5e355831b96b0e1ff49e24d8939",
+      "source": "https://github.com/libarchive/libarchive/tree/ded82291ab41d5e355831b96b0e1ff49e24d8939",
+      "license": "BSD-2-Clause AND BSD-3-Clause AND (CC0-1.0 OR OpenSSL OR Apache-2.0)",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/libarchive/COPYING",
+          "sha256": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229"
+        }
+      ],
+      "note": "Not linked; Bun's src/tar derives from it. Texts at the revision Bun 1.4.2 linked"
+    },
+    {
+      "name": "libdeflate",
+      "kind": "port",
+      "version": "92e6a0db9fa848d742f9eb286c92afc60f2c3dda",
+      "source": "https://github.com/ebiggers/libdeflate/tree/92e6a0db9fa848d742f9eb286c92afc60f2c3dda",
+      "license": "MIT",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/libdeflate/COPYING",
+          "sha256": "4ad69099cb4374836fd27583d9991e2838cd86b6e4666ab26b2d32582c91e73a"
+        }
+      ],
+      "note": "Not linked; Bun's src/deflate derives from it. Texts at v1.26, the version Bun's source names"
+    },
+    {
+      "name": "libjpeg-turbo",
+      "kind": "port",
+      "version": "c85e6b905bf237038faa936dab160ebfc5da0344",
+      "source": "https://github.com/libjpeg-turbo/libjpeg-turbo/tree/c85e6b905bf237038faa936dab160ebfc5da0344",
+      "license": "IJG AND BSD-3-Clause AND Zlib",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/libjpeg-turbo/LICENSE.md",
+          "sha256": "ba6bceebcba0fdd35488477c2cca8c4632ce82c74dbfbc87d886ce6fc4433579"
+        },
+        {
+          "path": "third-party/port/libjpeg-turbo/README.ijg",
+          "sha256": "75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6"
+        }
+      ],
+      "note": "Not linked; Bun's src/jpeg derives from it. Texts at 3.2.0, the version Bun's source names"
+    },
+    {
+      "name": "libspng",
+      "kind": "port",
+      "version": "fb768002d4288590083a476af628e51c3f1d47cd",
+      "source": "https://github.com/randy408/libspng/tree/fb768002d4288590083a476af628e51c3f1d47cd",
+      "license": "BSD-2-Clause",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/libspng/LICENSE",
+          "sha256": "0622b0794d0fecde47d743f1bb70a03e6fdf082be8e71f39de672ed995d96ff9"
+        }
+      ],
+      "note": "Not linked; Bun's src/png derives from it. Texts at the revision Bun 1.4.2 linked"
+    },
+    {
+      "name": "libwebp",
+      "kind": "port",
+      "version": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
+      "source": "https://github.com/webmproject/libwebp/tree/4fa21912338357f89e4fd51cf2368325b59e9bd9",
+      "license": "BSD-3-Clause",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/libwebp/AUTHORS",
+          "sha256": "f251be89fd442bd9d701360730aea163cc8e2076ff03528f59267dc2c4f8b60a"
+        },
+        {
+          "path": "third-party/port/libwebp/COPYING",
+          "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+        },
+        {
+          "path": "third-party/port/libwebp/PATENTS",
+          "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+        }
+      ],
+      "note": "Not linked; Bun's src/webp derives from it. Texts at the revision Bun 1.4.2 linked"
+    },
+    {
+      "name": "llhttp",
+      "kind": "port",
+      "version": "51a7cb1fbc1426ff4c3528d771e0563d3c9a17f7",
+      "source": "https://github.com/nodejs/llhttp/tree/51a7cb1fbc1426ff4c3528d771e0563d3c9a17f7",
+      "license": "MIT",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/llhttp/LICENSE",
+          "sha256": "628168d68bb5a8a17e0bbefb3bd74e326e1edc20583d76f52f457c82c921867d"
+        }
+      ],
+      "note": "Not linked; Bun's src/http1 derives from it. Texts at v9.5.0, its latest release when Bun 1.5.0 was tagged"
+    },
+    {
+      "name": "lshpack",
+      "kind": "port",
+      "version": "8905c024b6d052f083a3d11d0a169b3c2735c8a1",
+      "source": "https://github.com/litespeedtech/ls-hpack/tree/8905c024b6d052f083a3d11d0a169b3c2735c8a1",
+      "license": "MIT",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/lshpack/LICENSE",
+          "sha256": "0490f9666828ad1b6b5503102e7ebbe491451b7174511f3b6255caa967caf955"
+        }
+      ],
+      "note": "Not linked; Bun's src/hpack derives from it. Texts at the revision Bun 1.4.2 linked"
+    },
+    {
+      "name": "mimalloc",
+      "kind": "port",
+      "version": "6a64e1ba7f5b2130d4efccb67ec87fd0003f0f6a",
+      "source": "https://github.com/oven-sh/mimalloc/tree/6a64e1ba7f5b2130d4efccb67ec87fd0003f0f6a",
+      "license": "MIT",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/mimalloc/LICENSE",
+          "sha256": "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9"
+        }
+      ],
+      "note": "Not linked; Bun's src/malloc derives from it. Texts at the revision Bun 1.4.2 linked"
+    },
+    {
+      "name": "picohttpparser",
+      "kind": "port",
+      "version": "066d2b1e9ab820703db0837a7255d92d30f0c9f5",
+      "source": "https://github.com/h2o/picohttpparser/tree/066d2b1e9ab820703db0837a7255d92d30f0c9f5",
+      "license": "MIT",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/port/picohttpparser/MIT.txt",
+          "sha256": "5946ea84ddc6bcd76a1310f0741fdf57fa2b50d001cf88c1624a9a7365528be4"
+        }
+      ],
+      "note": "Not linked; Bun's src/http1 derives from it. Texts at the revision Bun 1.4.2 linked. No license file upstream; the SPDX License List text (license-list-data v3.29.0) with the copyright holders from its source file headers"
+    },
+    {
       "name": "zlib",
-      "kind": "dependency",
+      "kind": "port",
       "version": "12731092979c6d07f42da27da673a9f6c7b13586",
       "source": "https://github.com/zlib-ng/zlib-ng/tree/12731092979c6d07f42da27da673a9f6c7b13586",
       "license": "Zlib",
@@ -420,14 +449,15 @@
       ],
       "files": [
         {
-          "path": "third-party/dependency/zlib/LICENSE.md",
+          "path": "third-party/port/zlib/LICENSE.md",
           "sha256": "6c9f0d975b41afaa34d22f55bb8986ce69e5cb7ad327cb2b28820cd425edf5ee"
         }
-      ]
+      ],
+      "note": "Not linked; Bun's src/zlib derives from it. Texts at 2.3.3, the version Bun's source names"
     },
     {
       "name": "zstd",
-      "kind": "dependency",
+      "kind": "port",
       "version": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
       "source": "https://github.com/facebook/zstd/tree/f8745da6ff1ad1e7bab384bd1f9d742439278e99",
       "license": "BSD-3-Clause OR GPL-2.0-only",
@@ -438,14 +468,15 @@
       ],
       "files": [
         {
-          "path": "third-party/dependency/zstd/COPYING",
+          "path": "third-party/port/zstd/COPYING",
           "sha256": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505"
         },
         {
-          "path": "third-party/dependency/zstd/LICENSE",
+          "path": "third-party/port/zstd/LICENSE",
           "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
         }
-      ]
+      ],
+      "note": "Not linked; Bun's src/zstd derives from it. Texts at v1.5.7, the version Bun's source names"
     },
     {
       "name": "allocator-api2",
@@ -679,32 +710,6 @@
         {
           "path": "third-party/crate/bstr-1.12.1/LICENSE-MIT",
           "sha256": "6b7374c39a57e57fc2c38eb529c4c88340152b10f51dd5ae2d819dfa67f61715"
-        }
-      ]
-    },
-    {
-      "name": "bytemuck",
-      "kind": "crate",
-      "version": "1.25.0",
-      "source": "https://static.crates.io/crates/bytemuck/bytemuck-1.25.0.crate",
-      "license": "Zlib OR Apache-2.0 OR MIT",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/crate/bytemuck-1.25.0/LICENSE-APACHE",
-          "sha256": "e3ba223bb1423f0aad8c3dfce0fe3148db48926d41e6fbc3afbbf5ff9e1c89cb"
-        },
-        {
-          "path": "third-party/crate/bytemuck-1.25.0/LICENSE-MIT",
-          "sha256": "9df9ba60a11af705f2e451b53762686e615d86f76b169cf075c3237730dbd7e2"
-        },
-        {
-          "path": "third-party/crate/bytemuck-1.25.0/LICENSE-ZLIB",
-          "sha256": "84b34dd7608f7fb9b17bd588a6bf392bf7de504e2716f024a77d89f1b145a151"
         }
       ]
     },
@@ -1245,27 +1250,6 @@
       ]
     },
     {
-      "name": "errno",
-      "kind": "crate",
-      "version": "0.3.14",
-      "source": "https://static.crates.io/crates/errno/errno-0.3.14.crate",
-      "license": "MIT OR Apache-2.0",
-      "targets": [
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/crate/errno-0.3.14/LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-        },
-        {
-          "path": "third-party/crate/errno-0.3.14/LICENSE-MIT",
-          "sha256": "8764a597675778ddfd4e25f81b08a05dbcf089ac05662df7613fe67f150e3aa2"
-        }
-      ]
-    },
-    {
       "name": "fastrand",
       "kind": "crate",
       "version": "2.4.1",
@@ -1596,28 +1580,6 @@
     {
       "name": "libc",
       "kind": "crate",
-      "version": "0.2.185",
-      "source": "https://static.crates.io/crates/libc/libc-0.2.185.crate",
-      "license": "MIT OR Apache-2.0",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/crate/libc-0.2.185/LICENSE-APACHE",
-          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
-        },
-        {
-          "path": "third-party/crate/libc-0.2.185/LICENSE-MIT",
-          "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
-        }
-      ]
-    },
-    {
-      "name": "libc",
-      "kind": "crate",
       "version": "0.2.186",
       "source": "https://static.crates.io/crates/libc/libc-0.2.186.crate",
       "license": "MIT OR Apache-2.0",
@@ -1638,31 +1600,24 @@
       ]
     },
     {
-      "name": "linux-raw-sys",
+      "name": "libc",
       "kind": "crate",
-      "version": "0.4.15",
-      "source": "https://static.crates.io/crates/linux-raw-sys/linux-raw-sys-0.4.15.crate",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "version": "0.2.191",
+      "source": "https://static.crates.io/crates/libc/libc-0.2.191.crate",
+      "license": "MIT OR Apache-2.0",
       "targets": [
+        "darwin-arm64",
         "linux-arm64",
         "linux-x64"
       ],
       "files": [
         {
-          "path": "third-party/crate/linux-raw-sys-0.4.15/COPYRIGHT",
-          "sha256": "3290ae0fbc9ddb77d2239121d710f0bb9d31b3b4744e6d97fe01e652b4c1870b"
+          "path": "third-party/crate/libc-0.2.191/LICENSE-APACHE",
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
         },
         {
-          "path": "third-party/crate/linux-raw-sys-0.4.15/LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-        },
-        {
-          "path": "third-party/crate/linux-raw-sys-0.4.15/LICENSE-Apache-2.0_WITH_LLVM-exception",
-          "sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5"
-        },
-        {
-          "path": "third-party/crate/linux-raw-sys-0.4.15/LICENSE-MIT",
-          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+          "path": "third-party/crate/libc-0.2.191/LICENSE-MIT",
+          "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
         }
       ]
     },
@@ -1951,35 +1906,6 @@
         {
           "path": "third-party/crate/rustc-hash-2.1.2/LICENSE-MIT",
           "sha256": "30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652"
-        }
-      ]
-    },
-    {
-      "name": "rustix",
-      "kind": "crate",
-      "version": "0.38.44",
-      "source": "https://static.crates.io/crates/rustix/rustix-0.38.44.crate",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "targets": [
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/crate/rustix-0.38.44/COPYRIGHT",
-          "sha256": "377c2e7c53250cc5905c0b0532d35973392af16ffb9596a41d99d202cf3617c9"
-        },
-        {
-          "path": "third-party/crate/rustix-0.38.44/LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
-        },
-        {
-          "path": "third-party/crate/rustix-0.38.44/LICENSE-Apache-2.0_WITH_LLVM-exception",
-          "sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5"
-        },
-        {
-          "path": "third-party/crate/rustix-0.38.44/LICENSE-MIT",
-          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
       ]
     },
@@ -2339,24 +2265,6 @@
       ]
     },
     {
-      "name": "typed-arena",
-      "kind": "crate",
-      "version": "2.0.2",
-      "source": "https://static.crates.io/crates/typed-arena/typed-arena-2.0.2.crate",
-      "license": "MIT",
-      "targets": [
-        "darwin-arm64",
-        "linux-arm64",
-        "linux-x64"
-      ],
-      "files": [
-        {
-          "path": "third-party/crate/typed-arena-2.0.2/LICENSE",
-          "sha256": "9ed5e982274d54d0cf94f0e9f9fd889182b6f1f50a012f0be41ce7c884347ab6"
-        }
-      ]
-    },
-    {
       "name": "typenum",
       "kind": "crate",
       "version": "1.20.0",
@@ -2453,6 +2361,24 @@
         {
           "path": "third-party/crate/zeroize-1.8.2/LICENSE-MIT",
           "sha256": "0b04ee3ce0021a922f43f37a17fee09a5a1ee6d1f4e149d5bf75b72395a49c72"
+        }
+      ]
+    },
+    {
+      "name": "@types/node",
+      "kind": "npm",
+      "version": "26.2.0",
+      "source": "https://registry.npmjs.org/@types/node/-/node-26.2.0.tgz",
+      "license": "MIT",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/npm/@types__node-26.2.0/LICENSE",
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
         }
       ]
     },
@@ -4275,6 +4201,24 @@
       ]
     },
     {
+      "name": "undici-types",
+      "kind": "npm",
+      "version": "8.3.0",
+      "source": "https://registry.npmjs.org/undici-types/-/undici-types-8.3.0.tgz",
+      "license": "MIT",
+      "targets": [
+        "darwin-arm64",
+        "linux-arm64",
+        "linux-x64"
+      ],
+      "files": [
+        {
+          "path": "third-party/npm/undici-types-8.3.0/LICENSE",
+          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
+        }
+      ]
+    },
+    {
       "name": "util",
       "kind": "npm",
       "version": "0.12.5",
@@ -4349,8 +4293,8 @@
     {
       "name": "icu4c",
       "kind": "icu",
-      "version": "78.3",
-      "source": "https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz",
+      "version": "79.1",
+      "source": "https://github.com/unicode-org/icu/releases/download/release-79.1/icu4c-79.1-sources.tgz",
       "license": "Unicode-3.0",
       "targets": [
         "linux-arm64",
@@ -4359,16 +4303,16 @@
       "files": [
         {
           "path": "third-party/icu/icu4c/LICENSE",
-          "sha256": "e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af"
+          "sha256": "e09827667e0bb3c808b2a463548ba814a5e6249b67353234d70c8dfc2bcc417d"
         }
       ],
-      "note": "Built statically into the Linux WebKit libraries; macOS uses the system ICU"
+      "note": "Its data are linked into the Linux executables and Bun's src/icu derives from its code; macOS uses the system ICU"
     },
     {
       "name": "bun-usockets",
       "kind": "bun",
-      "version": "744846f844374847c902b5e7fd59b4342a51ef99",
-      "source": "https://github.com/oven-sh/bun/tree/744846f844374847c902b5e7fd59b4342a51ef99/packages/bun-usockets",
+      "version": "9749a871ac9f4fec0bc51eea60116890314e5e37",
+      "source": "https://github.com/oven-sh/bun/tree/9749a871ac9f4fec0bc51eea60116890314e5e37/packages/bun-usockets",
       "license": "Apache-2.0",
       "targets": [
         "darwin-arm64",
@@ -4385,8 +4329,8 @@
     {
       "name": "bun-uws",
       "kind": "bun",
-      "version": "744846f844374847c902b5e7fd59b4342a51ef99",
-      "source": "https://github.com/oven-sh/bun/tree/744846f844374847c902b5e7fd59b4342a51ef99/packages/bun-uws",
+      "version": "9749a871ac9f4fec0bc51eea60116890314e5e37",
+      "source": "https://github.com/oven-sh/bun/tree/9749a871ac9f4fec0bc51eea60116890314e5e37/packages/bun-uws",
       "license": "Apache-2.0",
       "targets": [
         "darwin-arm64",
@@ -4403,8 +4347,8 @@
     {
       "name": "clap",
       "kind": "bun",
-      "version": "744846f844374847c902b5e7fd59b4342a51ef99",
-      "source": "https://github.com/oven-sh/bun/tree/744846f844374847c902b5e7fd59b4342a51ef99/src/clap",
+      "version": "9749a871ac9f4fec0bc51eea60116890314e5e37",
+      "source": "https://github.com/oven-sh/bun/tree/9749a871ac9f4fec0bc51eea60116890314e5e37/src/clap",
       "license": "Unlicense",
       "targets": [
         "darwin-arm64",
@@ -4421,8 +4365,8 @@
     {
       "name": "mozilla-root-certificates",
       "kind": "bun",
-      "version": "744846f844374847c902b5e7fd59b4342a51ef99",
-      "source": "https://github.com/oven-sh/bun/tree/744846f844374847c902b5e7fd59b4342a51ef99/packages/bun-usockets/certdata.txt",
+      "version": "9749a871ac9f4fec0bc51eea60116890314e5e37",
+      "source": "https://github.com/oven-sh/bun/tree/9749a871ac9f4fec0bc51eea60116890314e5e37/packages/bun-usockets/certdata.txt",
       "license": "MPL-2.0",
       "targets": [
         "darwin-arm64",
@@ -4440,8 +4384,8 @@
     {
       "name": "double-conversion",
       "kind": "webkit",
-      "version": "2e2aa2290fac856d6f451ceacb58f7f5b44dd057",
-      "source": "https://github.com/oven-sh/WebKit/tree/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/wtf/dtoa",
+      "version": "98ba5155977261a0fdb17431816ab17b7fff031b",
+      "source": "https://github.com/oven-sh/WebKit/tree/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WTF/wtf/dtoa",
       "license": "BSD-3-Clause",
       "targets": [
         "darwin-arm64",
@@ -4466,8 +4410,8 @@
     {
       "name": "fast_float",
       "kind": "webkit",
-      "version": "2e2aa2290fac856d6f451ceacb58f7f5b44dd057",
-      "source": "https://github.com/oven-sh/WebKit/tree/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/wtf/fast_float",
+      "version": "98ba5155977261a0fdb17431816ab17b7fff031b",
+      "source": "https://github.com/oven-sh/WebKit/tree/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WTF/wtf/fast_float",
       "license": "Apache-2.0",
       "targets": [
         "darwin-arm64",
@@ -4484,8 +4428,8 @@
     {
       "name": "icu4x",
       "kind": "webkit",
-      "version": "2e2aa2290fac856d6f451ceacb58f7f5b44dd057",
-      "source": "https://github.com/oven-sh/WebKit/tree/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/JavaScriptCore/runtime/temporal/core",
+      "version": "98ba5155977261a0fdb17431816ab17b7fff031b",
+      "source": "https://github.com/oven-sh/WebKit/tree/98ba5155977261a0fdb17431816ab17b7fff031b/Source/JavaScriptCore/runtime/temporal/core",
       "license": "Unicode-3.0",
       "targets": [
         "darwin-arm64",
@@ -4502,8 +4446,8 @@
     {
       "name": "simdutf",
       "kind": "webkit",
-      "version": "2e2aa2290fac856d6f451ceacb58f7f5b44dd057",
-      "source": "https://github.com/oven-sh/WebKit/tree/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/WTF/wtf/simdutf",
+      "version": "98ba5155977261a0fdb17431816ab17b7fff031b",
+      "source": "https://github.com/oven-sh/WebKit/tree/98ba5155977261a0fdb17431816ab17b7fff031b/Source/WTF/wtf/simdutf",
       "license": "MIT",
       "targets": [
         "darwin-arm64",
@@ -4520,8 +4464,8 @@
     {
       "name": "temporal_rs",
       "kind": "webkit",
-      "version": "2e2aa2290fac856d6f451ceacb58f7f5b44dd057",
-      "source": "https://github.com/oven-sh/WebKit/tree/2e2aa2290fac856d6f451ceacb58f7f5b44dd057/Source/JavaScriptCore/runtime/temporal/core",
+      "version": "98ba5155977261a0fdb17431816ab17b7fff031b",
+      "source": "https://github.com/oven-sh/WebKit/tree/98ba5155977261a0fdb17431816ab17b7fff031b/Source/JavaScriptCore/runtime/temporal/core",
       "license": "MIT",
       "targets": [
         "darwin-arm64",
@@ -4556,13 +4500,13 @@
           "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
         }
       ],
-      "note": "The Rust standard library's backtrace_rs module, which std includes from library/backtrace/src, the rust-lang/backtrace-rs submodule of rustc 1.99.0-nightly (9f36de775 2026-07-19)'s source"
+      "note": "The Rust standard library's backtrace_rs module, which std includes from library/backtrace/src, the rust-lang/backtrace-rs submodule of rustc 1.102.0-nightly (5f4effd57 2026-11-13)'s source"
     },
     {
       "name": "compiler_builtins",
       "kind": "rust",
       "version": "0.1.160",
-      "source": "https://github.com/rust-lang/rust/tree/9f36de775bc636c8e88c31a173c2bcb6995956a0/library/compiler-builtins",
+      "source": "https://github.com/rust-lang/rust/tree/5f4effd579500175af844241eb179e756190f1e7/library/compiler-builtins",
       "license": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
       "targets": [
         "darwin-arm64",
@@ -4579,13 +4523,13 @@
           "sha256": "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
         }
       ],
-      "note": "The Rust standard library's compiler intrinsics from rustc 1.99.0-nightly (9f36de775 2026-07-19)'s rust-src, with the libm sources it includes from library/compiler-builtins/libm"
+      "note": "The Rust standard library's compiler intrinsics from rustc 1.102.0-nightly (5f4effd57 2026-11-13)'s rust-src, with the libm sources it includes from library/compiler-builtins/libm"
     },
     {
       "name": "rust-std",
       "kind": "rust",
-      "version": "9f36de775bc636c8e88c31a173c2bcb6995956a0",
-      "source": "https://github.com/rust-lang/rust/tree/9f36de775bc636c8e88c31a173c2bcb6995956a0/library",
+      "version": "5f4effd579500175af844241eb179e756190f1e7",
+      "source": "https://github.com/rust-lang/rust/tree/5f4effd579500175af844241eb179e756190f1e7/library",
       "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
       "targets": [
         "darwin-arm64",
@@ -4611,7 +4555,7 @@
         },
         {
           "path": "third-party/rust/rust-std/REUSE.toml",
-          "sha256": "6d9f80349a29388841413ecb3d20473b6440768c2fdfa06d0456eb56d516daf3"
+          "sha256": "bc1e72e255bbd9ac52491e99c61f5110dee151a3ccada2f8e0d5ac94472fc14e"
         },
         {
           "path": "third-party/rust/rust-std/library/portable-simd/LICENSE-APACHE",
@@ -4630,7 +4574,7 @@
           "sha256": "29662666b44dff84977b46e05642cdef910bc3a93a17b5fd86e632bafa59cf21"
         }
       ],
-      "note": "The Rust standard library crates alloc, core, panic_abort, panic_unwind, rustc-std-workspace-alloc, rustc-std-workspace-core, std, std_detect, unwind, with the modules they include from library/portable-simd/crates/core_simd, library/portable-simd/crates/std_float, library/stdarch/crates/core_arch, from rustc 1.99.0-nightly (9f36de775 2026-07-19)'s rust-src, which Bun's release build compiles with -Zbuild-std into bun_runtime"
+      "note": "The Rust standard library crates alloc, core, panic_abort, panic_unwind, rustc-std-workspace-alloc, rustc-std-workspace-core, std, std_detect, unwind, with the modules they include from library/portable-simd/crates/core_simd, library/portable-simd/crates/std_float, library/stdarch/crates/core_arch, from rustc 1.102.0-nightly (5f4effd57 2026-11-13)'s rust-src, which Bun's release build compiles with -Zbuild-std into bun_runtime"
     }
   ]
 }

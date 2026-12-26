@@ -9,7 +9,7 @@ export const TargetId = Schema.Literals(Array.map(targets, (target) => target.id
 
 export type TargetId = typeof TargetId.Type
 
-export const ComponentKind = Schema.Literals(["dependency", "crate", "npm", "icu", "bun", "webkit", "rust"])
+export const ComponentKind = Schema.Literals(["dependency", "port", "crate", "npm", "icu", "bun", "webkit", "rust"])
 
 export type ComponentKind = typeof ComponentKind.Type
 

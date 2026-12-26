@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Rebuilds Bun 1.4.2 from source against a local, optionally modified, WebKit checkout. See ../RELINK.md.
+# Rebuilds Bun 1.5.0 from source against a local, optionally modified, WebKit checkout. See ../RELINK.md.
 set -euo pipefail
 
-bun_commit=744846f844374847c902b5e7fd59b4342a51ef99
-webkit_commit=2e2aa2290fac856d6f451ceacb58f7f5b44dd057
-image=${EFFTUI_BUN_REBUILD_IMAGE:-efftui-bun-rebuild:1.4.2}
+bun_commit=9749a871ac9f4fec0bc51eea60116890314e5e37
+webkit_commit=98ba5155977261a0fdb17431816ab17b7fff031b
+image=${EFFTUI_BUN_REBUILD_IMAGE:-efftui-bun-rebuild:1.5.0}
 
 if [ $# -lt 2 ]; then
   echo "usage: $0 <bun-checkout> <webkit-checkout> [webkit-patch ...]" >&2

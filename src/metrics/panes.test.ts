@@ -158,13 +158,13 @@ describe("numbers in the Metrics details", () => {
 
         const read = {
           headline: readsAfter(typeLine, /unit ms(?: ·)? (\S+)/, value),
-          p50: Option.match(p50, {
-            onNone: () => false,
-            onSome: (fact) =>
+          p50: Option.exists(
+            p50,
+            (fact) =>
               Details.DetailLine.$is("Fact")(fact) &&
               reads(fact.value.split(" ")[0], value) &&
               cellWidth(fact.value) <= columns - Details.mostFactLabelCells(columns)
-          }),
+          ),
           sum: reads(
             /Sum\s+(\S+) ms$/.exec(
               Array.findFirst(rows, (row) => row.includes("Sum")).pipe(Option.getOrElse(() => ""))

@@ -15,6 +15,7 @@ import {
   Layer,
   Option,
   Result,
+  Scheduler,
   Scope,
   Semaphore,
   Stream,
@@ -433,6 +434,13 @@ const initiallyExpired = (lease: Lease, at: DateTime.Utc) =>
     (deadline) => DateTime.toEpochMillis(at) >= DateTime.toEpochMillis(deadline)
   )
 
+/** Reads the clock and starts the sleep in one turn: a yield between them would wake the sleeper that much too late. */
+const sleepUntil = (deadline: DateTime.Utc) =>
+  DateTime.now.pipe(
+    Effect.flatMap((now) => Effect.sleep(DateTime.distance(now, deadline))),
+    Effect.provideService(Scheduler.PreventSchedulerYield, true)
+  )
+
 const reconcile = (session: DebugSession) =>
   session.pauseOnDefects.pipe(Effect.tap((found) => (found ? session.setPauseOnDefects(false) : Effect.void)))
 
@@ -718,19 +726,20 @@ export class DebugAuthority extends Context.Service<
           const now = yield* DateTime.now
           const { control } = yield* SubscriptionRef.get(states)
 
-          const wait = Option.map(
+          const deadline = Option.map(
             Option.filter(leaseOf(control), (lease) => lease.token === token),
             (lease) =>
-              lease.inFlight > 0 || Control.$is("Attaching")(control)
-                ? after
-                : Duration.subtract(after, DateTime.distance(lease.lastSeen, now))
+              DateTime.addDuration(
+                lease.inFlight > 0 || Control.$is("Attaching")(control) ? now : lease.lastSeen,
+                after
+              )
           )
 
-          if (Option.isNone(wait)) {
+          if (Option.isNone(deadline)) {
             return
           }
 
-          if (Duration.isLessThanOrEqualTo(wait.value, Duration.zero)) {
+          if (DateTime.isLessThanOrEqualTo(deadline.value, now)) {
             yield* endLease(
               (lease) =>
                 lease.token === token &&
@@ -739,7 +748,7 @@ export class DebugAuthority extends Context.Service<
               reason
             )
           } else {
-            yield* Effect.sleep(wait.value)
+            yield* sleepUntil(deadline.value)
           }
         }
       })
@@ -754,10 +763,7 @@ export class DebugAuthority extends Context.Service<
         Option.match(lease.initialBindingDeadline, {
           onNone: () => Effect.void,
           onSome: (deadline) =>
-            DateTime.now.pipe(
-              Effect.flatMap((now) =>
-                Effect.sleep(Duration.millis(DateTime.toEpochMillis(deadline) - DateTime.toEpochMillis(now)))
-              ),
+            sleepUntil(deadline).pipe(
               Effect.andThen(
                 endLease(
                   (held) => held.token === lease.token && !held.streamBound,
@@ -1043,10 +1049,7 @@ export class DebugAuthority extends Context.Service<
         Option.match(lease.initialBindingDeadline, {
           onNone: () => Effect.never,
           onSome: (deadline) =>
-            DateTime.now.pipe(
-              Effect.flatMap((now) =>
-                Effect.sleep(Duration.millis(DateTime.toEpochMillis(deadline) - DateTime.toEpochMillis(now)))
-              ),
+            sleepUntil(deadline).pipe(
               Effect.andThen(SubscriptionRef.get(states)),
               Effect.flatMap(({ control }) =>
                 Option.exists(leaseOf(control), (held) => held.token === lease.token && !held.streamBound)

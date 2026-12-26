@@ -89,23 +89,24 @@ real graph for the host against the inventory.
 
 ## Inventory
 
-Measured on linux-x64 with Bun 1.4.2 and `bun install --frozen-lockfile` at the commit that introduced this file. The
-darwin-arm64 and linux-arm64 entries are inferred (see Unresolved).
+Measured on linux-x64 with Bun 1.4.2 and `bun install --frozen-lockfile` at the commit that introduced this file, and
+checked again with Bun 1.5.0 by `bun test src/release/notices`. The darwin-arm64 and linux-arm64 entries are inferred
+(see Unresolved).
 
 ### npm packages
 
 | Package                                                         | Version          | License | Targets      | Notes                                                       |
 | --------------------------------------------------------------- | ---------------- | ------- | ------------ | ----------------------------------------------------------- |
-| effect, @effect/platform-bun, @effect/platform-node-shared      | 4.1.7            | MIT     | all          | effect carries the ported code listed below                 |
-| @effect/atom-react                                              | 4.1.7            | MIT     | all          |                                                             |
-| @opentui/core                                                   | 0.9.12           | MIT     | all          | inlined packages, grammars, queries and fonts below         |
-| @opentui/keymap, @opentui/react                                 | 0.9.12           | MIT     | all          | bundles hold only OpenTUI's own sources                     |
-| @opentui/core-linux-x64                                         | 0.9.12           | MIT     | linux-x64    | `libopentui.so`                                             |
-| @opentui/core-linux-arm64                                       | 0.9.12           | MIT     | linux-arm64  | inferred; `libopentui.so`                                   |
-| @opentui/core-darwin-arm64                                      | 0.9.12           | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                                |
-| xstate                                                          | 6.0.0-beta.7     | MIT     | all          |                                                             |
-| @xstate/effect                                                  | 1.0.0-beta.3     | MIT     | all          |                                                             |
-| react                                                           | 19.3.1           | MIT     | all          | development builds ship; their `@license React` headers     |
+| effect, @effect/platform-bun, @effect/platform-node-shared      | 4.2.2            | MIT     | all          | effect carries the ported code listed below                 |
+| @effect/atom-react                                              | 4.2.2            | MIT     | all          |                                                             |
+| @opentui/core                                                   | 0.9.19           | MIT     | all          | inlined packages, grammars, queries and fonts below         |
+| @opentui/keymap, @opentui/react                                 | 0.9.19           | MIT     | all          | bundles hold only OpenTUI's own sources                     |
+| @opentui/core-linux-x64                                         | 0.9.19           | MIT     | linux-x64    | `libopentui.so`                                             |
+| @opentui/core-linux-arm64                                       | 0.9.19           | MIT     | linux-arm64  | inferred; `libopentui.so`                                   |
+| @opentui/core-darwin-arm64                                      | 0.9.19           | MIT     | darwin-arm64 | inferred; `libopentui.dylib`                                |
+| xstate                                                          | 6.0.0-beta.15    | MIT     | all          |                                                             |
+| @xstate/effect                                                  | 1.0.0-beta.7     | MIT     | all          |                                                             |
+| react                                                           | 19.3.1           | MIT     | all          | production builds ship; their `@license React` headers      |
 | react-reconciler                                                | 0.33.0           | MIT     | all          | as above                                                    |
 | scheduler                                                       | 0.27.0           | MIT     | all          | as above                                                    |
 | react-devtools-core                                             | 7.0.1            | MIT     | all          | ships no LICENSE file; components below                     |
@@ -161,11 +162,11 @@ so it has no entry.
 | stb_image, stb_image_resize2                 | 2.30, 2.18               | MIT OR Unlicense              | native packages            | installed `LICENSE-STB`                                                                                                                                                    |
 | libwebp                                      | 1.6.0                    | BSD-3-Clause                  | native packages            | installed `LICENSE-LIBWEBP`, `PATENTS-LIBWEBP`, `AUTHORS-LIBWEBP`                                                                                                          |
 | Little CMS                                   | 2.19.1                   | MIT                           | native packages            | installed `LICENSE-LCMS2`                                                                                                                                                  |
-| Yoga                                         | 41118bd (patched)        | MIT                           | native packages            | installed `LICENSE-YOGA`; version from OpenTUI v0.9.12 `update-zig-deps.sh` `YOGA_COMMIT`, with OpenTUI's patches (`zig-deps.md`)                                        |
-| miniaudio                                    | 0.11.22                  | Unlicense OR MIT-0            | native packages            | license block at the end of `repos/opentui/packages/native/src/vendor/miniaudio/miniaudio.h` (lines 93421-93467); the header is unchanged at OpenTUI v0.9.12             |
+| Yoga                                         | 41118bd (patched)        | MIT                           | native packages            | installed `LICENSE-YOGA`; version from OpenTUI v0.9.19 `update-zig-deps.sh` `YOGA_COMMIT`, with OpenTUI's patches (`zig-deps.md`)                                        |
+| miniaudio                                    | 0.11.22                  | Unlicense OR MIT-0            | native packages            | license block at the end of `repos/opentui/packages/native/src/vendor/miniaudio/miniaudio.h` (lines 93421-93467); the header is unchanged at OpenTUI v0.9.19             |
 | FFmpeg                                       | 9.0.2                    | LGPL-2.1-or-later             | native packages            | installed `LICENSE-FFMPEG` and `FFMPEG-SOURCE.md` (source tarball, SHA-256 and relinking notes)                                                                           |
-| zlib                                         | 1.3.2                    | Zlib                          | native packages            | installed `LICENSE-ZLIB`                                                                                                                                                   |
-| Zig standard library and compiler-rt         | 0.17.1                   | MIT                           | native packages            | installed `LICENSE-ZIG`; version from OpenTUI v0.9.12 `.zig-version`                                                                                                     |
+| zlib                                         | 1.4                      | Zlib                          | native packages            | installed `LICENSE-ZLIB`                                                                                                                                                   |
+| Zig standard library and compiler-rt         | 0.17.1                   | MIT                           | native packages            | installed `LICENSE-ZIG`; version from OpenTUI v0.9.19 `.zig-version`                                                                                                     |
 | LLVM libc++, libc++abi                       | 22 (Zig 0.17.1)          | Apache-2.0 WITH LLVM-exception | native packages           | `https://codeberg.org/ziglang/zig/raw/tag/0.17.1/lib/libcxx/LICENSE.TXT` and `lib/libcxxabi/LICENSE.TXT` (byte-identical to the 0.16.0 texts); `_LIBCPP_VERSION 220108` |
 | LLVM libunwind                               | 22 (Zig 0.17.1)          | Apache-2.0 WITH LLVM-exception | Linux native packages     | `https://codeberg.org/ziglang/zig/raw/tag/0.17.1/lib/libunwind/LICENSE.TXT`                                                                                                |
 | isaac.js                                     | unknown                  | MIT                           | effect (`dist/Random.js`)  | MIT text with the in-file copyright line; upstream `rubycon/isaac.js` has no LICENSE file (npm `isaac@0.0.5` declares MIT)                                                |
@@ -178,6 +179,7 @@ so it has no entry.
 | fast-content-type-parse                      | unknown                  | MIT                           | effect (`MultipartParser/internal/contentType.js`) | npm `fast-content-type-parse@4.0.1` `LICENSE`                                                                                                      |
 | dotenv, dotenv-expand                        | unknown                  | BSD-2-Clause                  | effect (`ConfigProvider.js`) | npm `dotenv@16.4.5` and `dotenv-expand@11.0.6` `LICENSE`                                                                                                                 |
 | toml                                         | 4.1.2                    | MIT                           | effect (`encoding/Toml.js`) | npm `toml@4.1.2` `LICENSE`                                                                                                                                                 |
+| yaml                                         | 2.9.0                    | ISC                           | effect (`encoding/Yaml.js`) | npm `yaml@2.9.0` `LICENSE`                                                                                                                                                 |
 | mime                                         | 4.1.0                    | MIT                           | effect (`http/internal/mimeTypes.js`) | npm `mime@4.1.0` `LICENSE`                                                                                                                                                 |
 | noble-ciphers                                | 2.4.0                    | MIT                           | effect (`crypto/internal/chacha.js`) | npm `@noble/ciphers@2.4.0` `LICENSE`                                                                                                                                       |
 | compare-versions                             | 5.0.3                    | MIT                           | react-devtools-core        | npm `compare-versions@5.0.3` `LICENSE`; version from react `3cde211` (the 7.0.1 `gitHead`) `yarn.lock`                                                                   |
@@ -194,16 +196,16 @@ npm tarballs come from `https://registry.npmjs.org/<name>/-/<name>-<version>.tgz
 
 How the components were found:
 
-- `@opentui/core` 0.9.12 bundles carry Bun module-path comments for ansi-regex, bun-ffi-structs, diff, emoji-regex,
+- `@opentui/core` 0.9.19 bundles carry Bun module-path comments for ansi-regex, bun-ffi-structs, diff, emoji-regex,
   get-east-asian-width, string-width and strip-ansi (the `chunk-bun-*.js` files and `index.bun.js`) and
   web-tree-sitter (`parser.worker.js`). marked, inlined up to 0.5.14, is gone. The font objects come from cfonts (`repos/opentui/packages/core/src/lib/ascii.font.ts`).
   The grammar and query sources are in `repos/opentui/packages/core/src/lib/tree-sitter/parsers-config.ts`; each
-  `.scm` file's first line names the query it came from. 0.9.12 adds `assets/typescriptreact/`:
+  `.scm` file's first line names the query it came from. 0.9.12 added `assets/typescriptreact/`:
   `tree-sitter-tsx.wasm` from the tree-sitter-typescript v0.23.2 release, and a highlights query built from
   nvim-treesitter's `ecma` and `typescript` queries on `master` and its `jsx` query at `a8c082b4` (OpenTUI v0.9.12
   `parsers-config.ts`). Every other asset is byte-identical to v0.5.14.
 - The markdown highlights query (`assets/markdown/highlights.scm`, 150 lines, SHA-256 `f3b02df1a921...`) is
-  OpenTUI's local copy, added in OpenTUI `53017b68` (2025-10-31) and unchanged at `v0.9.12`. Its body after OpenTUI's
+  OpenTUI's local copy, added in OpenTUI `53017b68` (2025-10-31) and unchanged at `v0.9.19`. Its body after OpenTUI's
   first line is nvim-treesitter `master` `93ce9feb4fabbb37b3e7f47d80f27be778f4d956` (2025-02-25, still the `master`
   version on 2026-10-17, and identical to `main`'s first `runtime/queries/markdown/highlights.scm`, `692b051b`), with
   one OpenTUI change: the six ATX heading patterns become a whole-heading capture at priority 90 plus a concealed
@@ -227,9 +229,9 @@ How the components were found:
   escape groups still have that shape. MDeiml's repository is tree-sitter-markdown, whose MIT text and
   `Copyright (c) 2021 Matthias Deiml` the grammar entry already carries, so that entry also names the query file.
 - `libopentui.so` holds Yoga (about 230 `yoga` strings), miniaudio (about 1,170 `ma_` symbols), libc++abi strings,
-  `libunwind` strings, FFmpeg (`libavcodec`, `libswscale` source paths) and zlib (`inflate 1.3.2 Copyright 1995-2026
-  Mark Adler`). From 0.9.12 OpenTUI statically links a decode-only FFmpeg 9.0.2 build and zlib 1.3.2 for native video
-  on every target; `FFMPEG-SOURCE.md` in each native package records the build. The dylib holds the same FFmpeg
+  `libunwind` strings, FFmpeg (`libavcodec`, `libswscale` source paths) and zlib (`inflate 1.4 Copyright 1995-2026
+  Mark Adler`). From 0.9.12 OpenTUI statically links a decode-only FFmpeg 9.0.2 build and zlib for native video
+  on every target (zlib 1.4 from 0.9.13); `FFMPEG-SOURCE.md` in each native package records the build. The dylib holds the same FFmpeg
   strings. `LICENSE-GDTOA` and `LICENSE-MINGW-W64` cover OpenTUI's Windows libraries only, so no efftui target lists
   them; `build.zig` sets `link_libcpp` and builds `miniaudio_shim.c` for every OS, and ghostty-vt with
   `simd = false`, so Highway and simdutf are not linked. The darwin dylib links CoreAudio and AudioToolbox and holds
@@ -245,10 +247,10 @@ How the components were found:
   and the `process` shim; it carries regenerator-runtime and Babel helpers inline.
 - effect's ported code was found from in-file notices and "adapted from" / "taken from" comments: `Random.js`,
   `Path.js`, `http/Cookies.js`, `encoding/Ini.js`, `http/FindMyWay/internal/{router,queryString}.js`,
-  `http/MultipartParser/internal/contentType.js`, `encoding/Toml.js`, `http/internal/mimeTypes.js`,
+  `http/MultipartParser/internal/contentType.js`, `encoding/{Toml,Yaml}.js`, `http/internal/mimeTypes.js`,
   `crypto/internal/chacha.js`, and `ConfigProvider.js`, whose dotenv parser uses dotenv's line pattern and
-  dotenv-expand's expansion without an in-file notice. Each of the three files added in effect 4.1 names its upstream
-  version in its header.
+  dotenv-expand's expansion without an in-file notice. Each of the three files added in effect 4.1, and
+  `encoding/Yaml.js`, whose notice was added in 4.2, names its upstream version in its header.
 
 ## Unresolved
 
@@ -280,11 +282,11 @@ How the components were found:
 - **Texts added because upstream packages omit them.** The native packages ship no miniaudio text and no separate
   libc++abi or libunwind text although the libraries embed that code; those texts are committed here. effect's ported code (isaac.js,
   isaacCSPRNG, Node.js, fastify-cookie, ini, find-my-way, fast-querystring, fast-content-type-parse, dotenv,
-  dotenv-expand, toml, mime, noble-ciphers) has no license file in the effect package. web-tree-sitter ships no musl or ICU text although
+  dotenv-expand, toml, yaml, mime, noble-ciphers) has no license file in the effect package. web-tree-sitter ships no musl or ICU text although
   `tree-sitter.wasm` embeds both. The isaac.js text is the MIT license with the in-file
   copyright line, because upstream has no license file.
 - **Other targets.** The darwin-arm64 and linux-arm64 inventories were not built on this machine. Their native packages'
-  files were checked from the npm 0.9.12 tarballs (same license files, byte-identical, as linux-x64), and the dylib
+  files were checked from the npm 0.9.19 tarballs (same license files, byte-identical, as linux-x64), and the dylib
   and the arm64 `.so` show the same embedded libraries. Verify both on the release `workflow_dispatch` proof run, which
   runs `release build` on every target.
 - **Startup objects.** Zig links the C runtime's startup objects (`crti.o` and friends) into shared libraries; they

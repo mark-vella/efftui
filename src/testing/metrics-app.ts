@@ -1,3 +1,4 @@
+import { layerWebSocketConstructor } from "@efftui/devtools/bun-websocket-client.ts"
 import * as Projection from "@efftui/session/projection.ts"
 import {
   Array,
@@ -16,9 +17,8 @@ import {
 import { DevToolsSchema } from "effect/devtools"
 import { Socket } from "effect/socket"
 
-import type { ClientId } from "@efftui/devtools/domain.ts"
+import type { ClientId, ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import { SampleId } from "@efftui/devtools/domain.ts"
-import type { ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import { emptyFrame, frameViews, observedFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
 import { MetricsPoller, Refreshed } from "@efftui/metrics/poller.ts"
 import { PollingStatus } from "@efftui/metrics/polling.ts"
@@ -83,7 +83,7 @@ export const connectMetricsApp = Effect.fnUntraced(function* (
       ),
     send: send.pipe(Effect.orDie)
   }
-}, Effect.provide(Socket.layerWebSocketConstructorGlobal))
+}, Effect.provide(layerWebSocketConstructor))
 
 export type MetricsApp = Effect.Success<ReturnType<typeof connectMetricsApp>>
 

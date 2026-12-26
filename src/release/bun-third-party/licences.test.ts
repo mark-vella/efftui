@@ -44,6 +44,7 @@ describe("Bun runtime licence identifiers", () => {
         Array.map(
           [
             "MIT */",
+            'MIT",',
             String.raw`GPL-2.0+ OR BSD-3-Clause\n"`,
             "(BSD-2-Clause AND libpng-2.0) */",
             "GPL-3.0-or-later WITH Autoconf-exception-3.0",
@@ -56,6 +57,7 @@ describe("Bun runtime licence identifiers", () => {
           (expression) => Option.getOrNull(licenceIds(expression))
         )
       ).toEqual([
+        [{ id: "MIT", exception: false }],
         [{ id: "MIT", exception: false }],
         [
           { id: "GPL-2.0+", exception: false },

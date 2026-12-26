@@ -2,6 +2,7 @@ import { Deferred, Effect, Layer, Stream } from "effect"
 import { DevTools } from "effect/devtools"
 import { Socket } from "effect/socket"
 
+import { layerWebSocketConstructor } from "./bun-websocket-client.ts"
 import { DevToolsClients, ServerHost } from "./clients.ts"
 import { ServerStatus } from "./domain.ts"
 
@@ -10,7 +11,7 @@ const SelfName = "efftui"
 const tracerConnectingTo = (url: Deferred.Deferred<string>) =>
   DevTools.layerSocket.pipe(
     Layer.provide(Socket.layerWebSocket(Deferred.await(url))),
-    Layer.provide(Socket.layerWebSocketConstructorGlobal)
+    Layer.provide(layerWebSocketConstructor)
   )
 
 const announceFirstListen = (url: Deferred.Deferred<string>) =>

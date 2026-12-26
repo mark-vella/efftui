@@ -78,31 +78,146 @@ const classify = (license: string, extra: ReadonlyArray<string> = []): Classific
 
 const dependencyLicenses: Record.ReadonlyRecord<string, Classification> = {
   boringssl: classify("Apache-2.0", ["third_party/fiat/AUTHORS", "third_party/fiat/LICENSE"]),
-  brotli: classify("MIT"),
-  cares: classify("MIT"),
-  hdrhistogram: classify("BSD-2-Clause OR CC0-1.0"),
   highway: classify("Apache-2.0 OR BSD-3-Clause"),
-  libarchive: classify("BSD-2-Clause AND BSD-3-Clause AND (CC0-1.0 OR OpenSSL OR Apache-2.0)"),
-  libdeflate: classify("MIT"),
-  "libjpeg-turbo": classify("IJG AND BSD-3-Clause AND Zlib", ["README.ijg"]),
-  libspng: classify("BSD-2-Clause"),
-  libwebp: classify("BSD-3-Clause"),
   lolhtml: classify("BSD-3-Clause"),
-  lshpack: classify("MIT"),
   lsqpack: classify("MIT"),
   lsquic: classify("MIT AND BSD-3-Clause"),
-  mimalloc: classify("MIT"),
   nodejs: classify("MIT AND BSD-3-Clause"),
-  picohttpparser: {
+  "rust-argon2": classify("MIT OR Apache-2.0"),
+  sqlite: classify("blessing")
+}
+
+type Port = Classification & {
+  readonly name: string
+  readonly repository: string
+  readonly commit: string
+  readonly path: string
+  readonly revision: string
+}
+
+const linkedByBun142 = "the revision Bun 1.4.2 linked"
+
+/**
+ * The libraries Bun derives its own Rust code from instead of linking them. Bun's build pins none of
+ * them, so each entry names the revision its texts come from: the version Bun's source states, or else the one Bun
+ * 1.4.2, the last release efftui embedded that linked the library, was built with.
+ */
+const ports: ReadonlyArray<Port> = [
+  {
+    ...classify("MIT"),
+    name: "brotli",
+    repository: "https://github.com/google/brotli",
+    commit: "028fb5a23661f123017c060daa546b55cf4bde29",
+    path: "src/brotli",
+    revision: "v1.2.0, the version Bun's source names"
+  },
+  {
+    ...classify("MIT"),
+    name: "cares",
+    repository: "https://github.com/c-ares/c-ares",
+    commit: "c7a3138dcfe3bb0eaaf10c0c24c36dc66dc790ab",
+    path: "src/dns",
+    revision: linkedByBun142
+  },
+  {
+    ...classify("BSD-2-Clause OR CC0-1.0"),
+    name: "hdrhistogram",
+    repository: "https://github.com/HdrHistogram/HdrHistogram_c",
+    commit: "be60a9987ee48d0abf0d7b6a175bad8d6c1585d1",
+    path: "src/histogram",
+    revision: linkedByBun142
+  },
+  {
+    ...classify("BSD-2-Clause AND BSD-3-Clause AND (CC0-1.0 OR OpenSSL OR Apache-2.0)"),
+    name: "libarchive",
+    repository: "https://github.com/libarchive/libarchive",
+    commit: "ded82291ab41d5e355831b96b0e1ff49e24d8939",
+    path: "src/tar",
+    revision: linkedByBun142
+  },
+  {
+    ...classify("MIT"),
+    name: "libdeflate",
+    repository: "https://github.com/ebiggers/libdeflate",
+    commit: "92e6a0db9fa848d742f9eb286c92afc60f2c3dda",
+    path: "src/deflate",
+    revision: "v1.26, the version Bun's source names"
+  },
+  {
+    ...classify("IJG AND BSD-3-Clause AND Zlib", ["README.ijg"]),
+    name: "libjpeg-turbo",
+    repository: "https://github.com/libjpeg-turbo/libjpeg-turbo",
+    commit: "c85e6b905bf237038faa936dab160ebfc5da0344",
+    path: "src/jpeg",
+    revision: "3.2.0, the version Bun's source names"
+  },
+  {
+    ...classify("BSD-2-Clause"),
+    name: "libspng",
+    repository: "https://github.com/randy408/libspng",
+    commit: "fb768002d4288590083a476af628e51c3f1d47cd",
+    path: "src/png",
+    revision: linkedByBun142
+  },
+  {
+    ...classify("BSD-3-Clause"),
+    name: "libwebp",
+    repository: "https://github.com/webmproject/libwebp",
+    commit: "4fa21912338357f89e4fd51cf2368325b59e9bd9",
+    path: "src/webp",
+    revision: linkedByBun142
+  },
+  {
+    ...classify("MIT"),
+    name: "llhttp",
+    repository: "https://github.com/nodejs/llhttp",
+    commit: "51a7cb1fbc1426ff4c3528d771e0563d3c9a17f7",
+    path: "src/http1",
+    revision: "v9.5.0, its latest release when Bun 1.5.0 was tagged"
+  },
+  {
+    ...classify("MIT"),
+    name: "lshpack",
+    repository: "https://github.com/litespeedtech/ls-hpack",
+    commit: "8905c024b6d052f083a3d11d0a169b3c2735c8a1",
+    path: "src/hpack",
+    revision: linkedByBun142
+  },
+  {
+    ...classify("MIT"),
+    name: "mimalloc",
+    repository: "https://github.com/oven-sh/mimalloc",
+    commit: "6a64e1ba7f5b2130d4efccb67ec87fd0003f0f6a",
+    path: "src/malloc",
+    revision: linkedByBun142
+  },
+  {
     license: "MIT",
     extra: [],
-    holder: Option.some("2009-2014 Kazuho Oku, Tokuhiro Matsuno, Daisuke Murase, Shigeo Mitsunari")
+    holder: Option.some("2009-2014 Kazuho Oku, Tokuhiro Matsuno, Daisuke Murase, Shigeo Mitsunari"),
+    name: "picohttpparser",
+    repository: "https://github.com/h2o/picohttpparser",
+    commit: "066d2b1e9ab820703db0837a7255d92d30f0c9f5",
+    path: "src/http1",
+    revision: linkedByBun142
   },
-  "rust-argon2": classify("MIT OR Apache-2.0"),
-  sqlite: classify("blessing"),
-  zlib: classify("Zlib"),
-  zstd: classify("BSD-3-Clause OR GPL-2.0-only")
-}
+  {
+    ...classify("Zlib"),
+    name: "zlib",
+    repository: "https://github.com/zlib-ng/zlib-ng",
+    commit: "12731092979c6d07f42da27da673a9f6c7b13586",
+    path: "src/zlib",
+    revision: "2.3.3, the version Bun's source names"
+  },
+  {
+    ...classify("BSD-3-Clause OR GPL-2.0-only"),
+    name: "zstd",
+    repository: "https://github.com/facebook/zstd",
+    commit: "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+    path: "src/zstd",
+    revision: "v1.5.7, the version Bun's source names"
+  }
+]
 
 type TreeLicense = {
   readonly name: string
@@ -217,11 +332,11 @@ writeFileSync(sdk + "/usr/include/sys/syscall.h", "")
 const { resolveConfig } = await import("/work/bun/scripts/build/config.ts")
 const { allDeps } = await import("/work/bun/scripts/build/deps/index.ts")
 const toolchain = {
-  cc: "clang", cxx: "clang++", hostCc: undefined, hostCxx: undefined, clangVersion: "21.0.0", clangResourceDir: "/x",
-  ar: "ar", ranlib: "ranlib", ld: "ld.lld", ld64Lld: "ld64.lld", rustLld: undefined, rustLlvmVersion: undefined,
-  strip: "strip", llvmStrip: "llvm-strip", nm: "nm", dsymutil: "dsymutil", bun: "bun", jsRuntime: "bun",
-  esbuild: "esbuild", ccache: undefined, cmake: "cmake", cargo: "cargo", cargoHome: undefined, rustupHome: undefined,
-  msvcLinker: undefined, rc: undefined, mt: undefined, nasm: undefined
+  cc: "clang", cxx: "clang++", hostCc: undefined, hostCxx: undefined, clangVersion: "23.1.1", clangResourceDir: "/x",
+  ar: "ar", ld: "ld.lld", ld64Lld: "ld64.lld", rustLlvmVersion: undefined, rustSysroot: undefined, rustHostTriple: undefined,
+  strip: "strip", llvmStrip: "llvm-strip", nm: "nm", readobj: "llvm-readobj", objdump: "llvm-objdump", cxxfilt: "llvm-cxxfilt",
+  dsymutil: "dsymutil", bun: "bun", jsRuntime: "bun", esbuild: "esbuild", ccache: undefined, cmake: "cmake",
+  cargo: "cargo", cargoHome: undefined, rustupHome: undefined, msvcLinker: undefined, rc: undefined, nasm: undefined
 }
 const result = JSON.parse(process.argv[2]).map(({ target, os, arch }) => {
   const cfg = resolveConfig(
@@ -307,6 +422,11 @@ type LockedPackage = typeof LockedPackage.Type
 
 const BunLock = Schema.Struct({ packages: Schema.Record(Schema.String, LockedPackage) })
 
+/** The packages whose type declarations `src/codegen/builtins-manifest.ts` embeds, as Bun's root lockfile pins them. */
+const EmbeddedTypesLock = Schema.Struct({
+  packages: Schema.Struct({ "@types/node": LockedPackage, "undici-types": LockedPackage })
+})
+
 const Person = Schema.Union([Schema.String, Schema.Struct({ name: Schema.String })])
 
 const PackageJson = Schema.Struct({
@@ -317,7 +437,7 @@ const PackageJson = Schema.Struct({
 const parsers = {
   json: Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown)),
   jsonc: Bun.JSONC.parse,
-  toml: Toml.parse
+  toml: (text: string) => Result.getOrThrow(Toml.parse(text))
 }
 
 const decodeText = Effect.fnUntraced(function* <S extends Schema.Top>(
@@ -592,7 +712,7 @@ const prebuiltDependency = Effect.fnUntraced(function* (
       (component) =>
         component.name === "webkit" &&
         component.source.kind === "git" &&
-        source.identity.startsWith(component.source.commit)
+        Array.contains(String.split(source.identity, "-"), component.source.commit)
     )
 
     if (!pinned) {
@@ -718,6 +838,18 @@ const archiveDependency = Effect.fnUntraced(function* (
   }
 
   const classification = yield* classificationOf(name, "github-archive")
+  const { texts, note } = yield* repositoryTexts(cache, name, repository, commit, classification)
+
+  return part(draft(source.commit, githubTree(repository, commit, ""), classification.license, texts, note))
+})
+
+const repositoryTexts = Effect.fnUntraced(function* (
+  cache: string,
+  name: string,
+  repository: string,
+  commit: string,
+  classification: Classification
+) {
   const root = yield* listTree(cache, repository, commit, "")
 
   const paths = Array.sort(
@@ -736,26 +868,40 @@ const archiveDependency = Effect.fnUntraced(function* (
       Effect.mapError(() => new LicenseTextMissing({ component: name, detail: "no license file at the pinned commit" }))
     )
 
-    return part(
-      draft(
-        source.commit,
-        githubTree(repository, commit, ""),
-        classification.license,
-        yield* spdxTexts(cache, name, classification.license, holder),
-        Option.some(spdxNote("its source file headers"))
-      )
-    )
+    return {
+      texts: yield* spdxTexts(cache, name, classification.license, holder),
+      note: Option.some(spdxNote("its source file headers"))
+    }
   }
 
   const files = yield* readTree(cache, repository, commit, paths)
 
-  return part(
-    draft(
-      source.commit,
-      githubTree(repository, commit, ""),
-      classification.license,
-      Array.map(files, (file) => Text.Shipped(file))
-    )
+  return { texts: Array.map(files, (file) => Text.Shipped(file)), note: Option.none<string>() }
+})
+
+const portComponents = Effect.fn("BunThirdParty.portComponents")(function* (cache: string) {
+  return yield* Effect.forEach(
+    ports,
+    (port) =>
+      Effect.gen(function* () {
+        const commit = yield* fetchCommit(cache, port.repository, port.commit)
+        const { texts, note } = yield* repositoryTexts(cache, port.name, port.repository, commit, port)
+        const derived = `Not linked; Bun's ${port.path} derives from it. Texts at ${port.revision}`
+
+        const draft: Draft = {
+          name: port.name,
+          kind: "port",
+          version: commit,
+          source: githubTree(port.repository, commit, ""),
+          license: port.license,
+          targets: allTargets,
+          texts,
+          note: Option.some(Option.match(note, { onNone: () => derived, onSome: (text) => `${derived}. ${text}` }))
+        }
+
+        return draft
+      }),
+    { concurrency: 4 }
   )
 })
 
@@ -1410,7 +1556,12 @@ const npmComponents = Effect.fn("BunThirdParty.npmComponents")(function* (
     )
   })
 
-  const packages = Array.dedupeWith(Array.flatten(yield* Effect.forEach(roots, lockedIn)), (a, b) => a[0] === b[0])
+  const embeddedTypes = yield* decodeFile(EmbeddedTypesLock, path.join(bun, "bun.lock"), "jsonc")
+
+  const packages = Array.dedupeWith(
+    [...Array.flatten(yield* Effect.forEach(roots, lockedIn)), ...Record.values(embeddedTypes.packages)],
+    (a, b) => a[0] === b[0]
+  )
 
   return combine(yield* Effect.forEach(packages, (entry) => npmComponent(cache, sources, entry), { concurrency: 8 }))
 })
@@ -1519,7 +1670,9 @@ const icuComponent = Effect.fn("BunThirdParty.icuComponent")(function* (cache: s
     license: "Unicode-3.0",
     targets: linuxTargets,
     texts: [Text.Shipped({ path: "LICENSE", bytes })],
-    note: Option.some("Built statically into the Linux WebKit libraries; macOS uses the system ICU")
+    note: Option.some(
+      "Its data are linked into the Linux executables and Bun's src/icu derives from its code; macOS uses the system ICU"
+    )
   }
 
   const part: Part = { drafts: [draft], trees: [scanned] }
@@ -1582,7 +1735,7 @@ const certificatesComponent = (sources: BunSources) =>
     }
   )
 
-const kinds: ReadonlyArray<ComponentKind> = ["dependency", "crate", "npm", "icu", "bun", "webkit", "rust"]
+const kinds: ReadonlyArray<ComponentKind> = ["dependency", "port", "crate", "npm", "icu", "bun", "webkit", "rust"]
 
 const draftOrder = Order.combine(
   Order.mapInput(Order.Number, (draft: Draft) => kinds.indexOf(draft.kind)),
@@ -1744,8 +1897,9 @@ export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: 
   const dependencies = yield* dependencyComponents(cache, sources, bun, evaluated)
   const library = yield* rustLibraryComponents(cache, bun, image)
 
-  const [crates, npm, icu, bunDrafts, certificates, webkitDrafts, bunScan, webkitScan] = yield* Effect.all(
+  const [portDrafts, crates, npm, icu, bunDrafts, certificates, webkitDrafts, bunScan, webkitScan] = yield* Effect.all(
     [
+      portComponents(cache),
       crateComponents(cache, sources, bun, image, evaluated, library),
       npmComponents(cache, sources, bun),
       icuComponent(cache, sources),
@@ -1774,7 +1928,7 @@ export const inventory = Effect.fn("BunThirdParty.inventory")(function* (cache: 
     bun: { version: sources.bun.version, commit: sources.bun.commit },
     ...(yield* finish(
       sources,
-      [...parts.drafts, ...bunDrafts, certificates, ...webkitDrafts],
+      [...parts.drafts, ...portDrafts, ...bunDrafts, certificates, ...webkitDrafts],
       [...parts.trees, bunScan, webkitScan]
     ))
   }
