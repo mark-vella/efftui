@@ -12,9 +12,9 @@ import type { KeyEvent, Renderable } from "@opentui/core"
 import { stringifyKeyStroke } from "@opentui/keymap"
 import type { ActiveKey, CommandEntry, Keymap, KeyStringifyInput } from "@opentui/keymap"
 import { formatCommandBindings, formatKeySequence } from "@opentui/keymap/extras"
-import type { FormatKeySequenceOptions } from "@opentui/keymap/extras"
 import { useActiveKeys, useKeymap, usePendingSequence } from "@opentui/keymap/react"
 
+import { keyFormat } from "./command-keys.ts"
 import * as Keybind from "./keybind.ts"
 
 type AppKeymap = Keymap<Renderable, KeyEvent>
@@ -48,11 +48,6 @@ export type HelpSection = {
 const CommandText = Schema.Struct({ title: Schema.String, category: Keybind.Category })
 
 const decodeCommandText = Schema.decodeUnknownOption(CommandText)
-
-const keyFormat: FormatKeySequenceOptions = {
-  tokenDisplay: (_token, part) => stringifyKeyStroke(part),
-  keyNameAliases: { escape: "esc" },
-}
 
 const withMetadata = { includeMetadata: true } as const
 

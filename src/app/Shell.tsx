@@ -1,8 +1,7 @@
 import * as Match from "effect/Match"
 
 import { useAtomSuspense } from "@effect/atom-react"
-import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.tsx"
-import { activeClientAtom, clientCountAtom, serverAtom } from "@efftui/clients/views/list/atoms.ts"
+import { activeClientAtom, clientCountAtom, serverAtom } from "@efftui/clients/atoms.ts"
 import { foreignClaimsAtom, sessionViewAtom } from "@efftui/debug/atoms.ts"
 import { BreakpointsPane } from "@efftui/debug/views/breakpoints/BreakpointsPane.tsx"
 import { ContextPane } from "@efftui/debug/views/context/ContextPane.tsx"
@@ -27,8 +26,10 @@ import { WhichKey } from "@efftui/ui/WhichKey.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
 
 import { Header } from "./Header.tsx"
+import { PanesSlot } from "./PanesSlot.tsx"
 import { focusAtom, modeAtom, sessionLinkAtom, surfaceAtom, viewsAtom } from "./atoms.ts"
 import type { Mode, Pane } from "./machine.ts"
+import type { MountedPanes } from "./panes.ts"
 import { surfaces } from "./surfaces.ts"
 import type { SurfaceId } from "./surfaces.ts"
 import type { CurrentViews } from "./views.ts"
@@ -60,7 +61,7 @@ const SurfacePane = ({
   readonly focus: Pane
 }) => {
   return Match.value(surface).pipe(
-    Match.when("clients", () => <ClientsPane title={surfaces.clients.title} focus={focus} />),
+    Match.when("clients", () => null),
     Match.when("tracer", () => <TracerViews view={views.tracer} focus={focus} />),
     Match.when("metrics", () => <MetricsViews view={views.metrics} focus={focus} />),
     Match.when("context", () => <ContextPane title={surfaces.context.title} focus={focus} />),
@@ -80,7 +81,13 @@ const Overlay = ({ mode, helpScroll }: { readonly mode: Mode; readonly helpScrol
     Match.exhaustive,
   )
 
-export const Shell = ({ helpScroll }: { readonly helpScroll: HelpScroll }) => {
+export const Shell = ({
+  helpScroll,
+  attachPanes,
+}: {
+  readonly helpScroll: HelpScroll
+  readonly attachPanes: MountedPanes["attach"]
+}) => {
   const theme = useTheme()
   const focus = useAtomSuspense(focusAtom).value
   const surface = useAtomSuspense(surfaceAtom).value
@@ -97,6 +104,7 @@ export const Shell = ({ helpScroll }: { readonly helpScroll: HelpScroll }) => {
     <box width="100%" height="100%" flexDirection="column" backgroundColor={theme.background}>
       <Header surface={surface} views={views} server={server} active={activeClient} clientCount={clientCount} />
       <box flexGrow={1} flexDirection="row">
+        <PanesSlot attach={attachPanes} visible={surface === "clients"} />
         <SurfacePane surface={surface} views={views} focus={focus} />
       </box>
       <NoticeLine />

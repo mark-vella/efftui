@@ -4,7 +4,7 @@ import * as Option from "effect/Option"
 import { Fragment } from "react"
 
 import { useAtomSuspense } from "@effect/atom-react"
-import { ServerView } from "@efftui/clients/views/list/machine.ts"
+import { ServerView } from "@efftui/clients/server-view.ts"
 import type { ClientInfo } from "@efftui/devtools/domain.ts"
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"

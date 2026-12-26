@@ -1,0 +1,22 @@
+import * as AsyncResult from "effect/reactivity/AsyncResult"
+import * as Atom from "effect/reactivity/Atom"
+import * as UiAtom from "effect/ui/UiAtom"
+
+import type { Viewport } from "@efftui/app/scroll.ts"
+import { commandKeysAtom } from "@efftui/keymap/command-keys.ts"
+import { themeAtom } from "@efftui/theme/atoms.ts"
+import { builtInThemes, defaultThemeId } from "@efftui/theme/catalog.ts"
+
+const paletteAtom = Atom.make((get) =>
+  AsyncResult.getOrElse(get(themeAtom), () => builtInThemes[defaultThemeId].palette),
+)
+
+/** The colours every component draws with. */
+export const Palette = UiAtom.share(paletteAtom, { name: "Palette" })
+
+/** The keys bound to each command. */
+export const CommandKeys = UiAtom.share(commandKeysAtom, { name: "CommandKeys" })
+
+export const terminalSizeAtom = Atom.make<Viewport>({ columns: 0, rows: 0 }).pipe(Atom.keepAlive)
+
+export const TerminalSize = UiAtom.share(terminalSizeAtom, { name: "TerminalSize" })

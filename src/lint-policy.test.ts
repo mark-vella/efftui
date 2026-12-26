@@ -436,6 +436,24 @@ export const requiredRegister = () => require("@efftui/keymap/register.ts")
 export const atoms = [appActor, focusAtom, compiled, fromRoot, sibling, Atoms, modeAtom, clientsAtom]
 `
 
+const viewText = `import type * as OpenTui from "@effect/ui-opentui/OpenTui"
+import { safeText } from "@efftui/ui/text.ts"
+
+type H = OpenTui.H<never>
+
+export const line = (h: H, name: string) => h.text.children(name)
+
+export const byKey = (h: H, name: string) => h["code"].content(name)
+
+export const destructured = (h: H, name: string) => {
+  const { box, span } = h
+
+  return box.children(safeText(h, {}, name), span.children(name))
+}
+
+export const safe = (h: H, row: { readonly text: string }) => h.box.children(safeText(h, {}, row.text))
+`
+
 const appActorInMount = `import { appActor } from "./atoms.ts"
 
 export const actor = appActor
@@ -1642,6 +1660,27 @@ it.live(
         "src/remote/runtime-typeof.ts effectrc(no-runtime-typeof):1",
         "src/remote/runtime-typeof.ts efftui(no-raw-timers):1",
       ])
+    }),
+  30_000,
+)
+
+it.live(
+  "a view that writes text through h.text or another text element is reported everywhere but in src/ui/text.ts",
+  () =>
+    Effect.gen(function* () {
+      const inAView = yield* lintPolicy(viewText, "src/clients/views/list/policy.ts")
+      const inAnotherText = yield* lintPolicy(viewText, "src/clients/text.ts")
+      const inUiText = yield* lintPolicy(viewText, "src/ui/text.ts")
+
+      const reported = [
+        "efftui(no-raw-text-elements):11",
+        "efftui(no-raw-text-elements):6",
+        "efftui(no-raw-text-elements):8",
+      ]
+
+      expect(inAView).toEqual({ exitCode: rejected, reported })
+      expect(inAnotherText.reported).toEqual(reported)
+      expect(inUiText.reported).toEqual([])
     }),
   30_000,
 )

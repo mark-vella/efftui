@@ -97,3 +97,22 @@ export const timer = setTimeout(() => undefined, 10_000)
 // at: src/{probe}/efftui/timers.test.ts
 // accept: efftui/no-raw-timers
 export const timer = setTimeout(() => undefined, 10_000)
+
+// at: src/{probe}/efftui/raw-text.ts
+// expect: efftui/no-raw-text-elements x4
+import type * as OpenTui from "@effect/ui-opentui/OpenTui"
+
+export const row = <Msg>(h: OpenTui.H<Msg>, name: string) => h.text.children(h.span.children(name))
+
+export const heading = <Msg>(h: OpenTui.H<Msg>, name: string) => {
+  const { b } = h
+
+  return h.box.children(h["text"].children(b.children(name)))
+}
+
+// at: src/{probe}/efftui/safe-text.ts
+// accept: efftui/no-raw-text-elements
+import type * as OpenTui from "@effect/ui-opentui/OpenTui"
+import { safeText } from "@efftui/ui/text.ts"
+
+export const row = <Msg>(h: OpenTui.H<Msg>, line: { readonly text: string }) => h.box.children(safeText(h, {}, line.text))

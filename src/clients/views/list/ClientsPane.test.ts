@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Cause from "effect/Cause"
+import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
@@ -10,48 +11,44 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
+import * as Ref from "effect/Ref"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import * as DevTools from "effect/devtools/DevTools"
 import * as SocketServer from "effect/socket/SocketServer"
 import * as TestClock from "effect/testing/TestClock"
+import * as TestHost from "effect/ui/testing/TestHost"
 
-import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import { ServerView } from "@efftui/clients/server-view.ts"
+import { CommandRequest, CommandRequests, commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
 import { demo } from "@efftui/demo/program.ts"
 import * as BunWebSocketServer from "@efftui/devtools/bun-websocket-server.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
 import type { ClientInfo, ClientsView } from "@efftui/devtools/domain.ts"
+import type { CommandId } from "@efftui/keymap/keybind.ts"
 import { RemoteSession, serverStatusOf } from "@efftui/remote/RemoteSession.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SessionRevision } from "@efftui/session/writes.ts"
+import { componentHost, modelOf, press, reach } from "@efftui/testing/component.ts"
 import { it, testEffect } from "@efftui/testing/effect-test.ts"
 import { freePort } from "@efftui/testing/free-port.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { appLayersOn } from "@efftui/testing/remote-session.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 
-import {
-  clientDetails,
-  clientsMachine,
-  ConnectionEvent,
-  DetailLine,
-  DetailValue,
-  detailsOffset,
-  ServerView,
-} from "./machine.ts"
-import type { ClientsEvent, LogEntry } from "./machine.ts"
+import { ClientsPane } from "./ClientsPane.ts"
+import type { ClientsModel } from "./ClientsPane.ts"
+import { clientDetails, clientsSelected, ConnectionEvent, DetailLine, DetailValue, detailsOffset } from "./state.ts"
+import type { LogEntry } from "./state.ts"
 
-type ClientsActor = EffectActor<typeof clientsMachine>
+const itWithHost = testEffect(componentHost)
 
-type ClientsSnapshot = ReturnType<ClientsActor["getSnapshot"]>
+const mountPane = TestHost.mount(ClientsPane, { focus: "main", active: true })
 
-const reach = (actor: ClientsActor, predicate: (snapshot: ClientsSnapshot) => boolean) =>
-  waitFor(actor, predicate, { timeout: "3 seconds" })
+type MountedPane = Effect.Success<typeof mountPane>
 
-const listeningPort = (snapshot: ClientsSnapshot) =>
-  ServerView.match(snapshot.context.server, {
+const listeningPort = (model: ClientsModel) =>
+  ServerView.match(model.server, {
     Initializing: () => Option.none<number>(),
     Stopped: () => Option.none<number>(),
     Starting: () => Option.none<number>(),
@@ -59,29 +56,35 @@ const listeningPort = (snapshot: ClientsSnapshot) =>
     Failed: () => Option.none<number>(),
   })
 
-const isListening = (snapshot: ClientsSnapshot) => Option.isSome(listeningPort(snapshot))
+const isListening = (model: ClientsModel) => Option.isSome(listeningPort(model))
 
-const isIdle = (snapshot: ClientsSnapshot) => snapshot.matches("idle")
+const isIdle = (model: ClientsModel) => model.writes === 0
 
-const isToggling = (snapshot: ClientsSnapshot) => snapshot.matches("togglingServer")
+const isToggling = (model: ClientsModel) => model.writes === 1
 
-const withClients = (count: number) => (snapshot: ClientsSnapshot) => snapshot.context.clients.length === count
+const withClients = (count: number) => (model: ClientsModel) => model.clients.length === count
 
-const namesOf = (snapshot: ClientsSnapshot) => Array.map(snapshot.context.clients, (client): string => client.name)
+const namesOf = (model: ClientsModel) => Array.map(model.clients, (client): string => client.name)
 
-const startServer = Effect.fnUntraced(function* (actor: ClientsActor) {
-  yield* send(actor, { type: "SERVER.TOGGLE" })
+const startServer = Effect.fnUntraced(function* (pane: MountedPane) {
+  yield* press("server.toggle")
 
-  const listening = yield* reach(actor, (snapshot) => isListening(snapshot) && isIdle(snapshot))
+  const listening = yield* reach(pane, (model) => isListening(model) && isIdle(model))
 
   return Option.getOrElse(listeningPort(listening), () => 0)
 })
 
+const writesMade = SessionWrites.use((writes) => writes.current).pipe(Effect.map((state): number => state.revision))
+
+const writesMadeAfter = Effect.fnUntraced(function* (pane: MountedPane, commands: ReadonlyArray<CommandId>) {
+  yield* press(...commands)
+  yield* reach(pane, isIdle)
+
+  return yield* writesMade
+})
+
 const connectDemo = (port: number, name: string) =>
   demo.pipe(Effect.provide(DevTools.layer(`ws://localhost:${port}/?name=${name}`)), Effect.forkScoped)
-
-const sendAll = (actor: ClientsActor, events: ReadonlyArray<ClientsEvent>) =>
-  Effect.forEach(events, (event) => send(actor, event), { concurrency: 1, discard: true })
 
 const portIsBound = (port: number) =>
   BunWebSocketServer.make(port).pipe(
@@ -154,37 +157,38 @@ const pauseAfterToggle = (round: number, toggle: number) =>
   round % 2 === 0 ? Effect.void : Effect.sleep((round + toggle) % 4)
 
 const playBurst =
-  (actor: ClientsActor, port: number, statusChanges: Effect.Success<typeof recordStatusChanges>) =>
+  (pane: MountedPane, port: number, statusChanges: Effect.Success<typeof recordStatusChanges>) =>
   (expected: BurstOutcome, round: number) =>
     Effect.gen(function* () {
       yield* Effect.forEach(
         Array.range(1, expected.toggles),
-        (toggle) => send(actor, { type: "SERVER.TOGGLE" }).pipe(Effect.andThen(pauseAfterToggle(round, toggle))),
+        (toggle) => press("server.toggle").pipe(Effect.andThen(pauseAfterToggle(round, toggle))),
         { concurrency: 1, discard: true },
       )
+
+      yield* reach(pane, isIdle)
 
       const changes = yield* statusChanges(expected.statusChanges.length).pipe(
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
       )
 
-      const settled = yield* waitFor(
-        actor,
-        (snapshot) => isIdle(snapshot) && Equal.equals(snapshot.context.server, expected.server),
-        { timeout: "1 second" },
-      ).pipe(Effect.orElseSucceed(() => actor.getSnapshot()))
+      const settled = yield* reach(pane, (model) => isIdle(model) && Equal.equals(model.server, expected.server)).pipe(
+        Effect.timeout("1 second"),
+        Effect.orElseSucceed(() => modelOf(pane)),
+      )
 
       const outcome: BurstOutcome = {
         toggles: expected.toggles,
         statusChanges: changes,
-        server: settled.context.server,
+        server: settled.server,
         portBound: yield* portIsBound(port),
       }
 
       return { expected, outcome }
     })
 
-const arrived = (second: number) => (snapshot: ClientsSnapshot) =>
-  Option.exists(Array.head(snapshot.context.log), (entry) => DateTime.toEpochMillis(entry.at) === second * 1000)
+const arrived = (second: number) => (model: ClientsModel) =>
+  Option.exists(Array.head(model.log), (entry) => DateTime.toEpochMillis(entry.at) === second * 1000)
 
 const client = (id: number, name: string, connectedAtSecond: number): ClientInfo => ({
   id: ClientId.make(id),
@@ -211,15 +215,17 @@ const logLine = ({ at, event }: LogEntry) =>
     ClientActivated: (activated) => `${activated.client.name} made active`,
   })}`
 
-const logLength = (actor: Option.Option<ClientsActor>, entries: number) =>
-  Option.match(actor, {
+const logLength = (pane: Option.Option<MountedPane>, entries: number) =>
+  Option.match(pane, {
     onNone: () => Effect.void,
-    onSome: (running) => reach(running, (snapshot) => snapshot.context.log.length === entries).pipe(Effect.asVoid),
+    onSome: (running) => reach(running, (model) => model.log.length === entries).pipe(Effect.asVoid),
   })
 
 for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
+  const paneLayerOn = (port: number) => Layer.provideMerge(componentHost, appLayerOn(port))
+
   describe(where, () => {
-    const itWithApp = testEffect(appLayerOn(0))
+    const itWithApp = testEffect(paneLayerOn(0))
 
     const togglesHeldUntil = (gate: Deferred.Deferred<void>, port: number) =>
       Layer.effect(
@@ -236,20 +242,21 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             }),
           })
         }),
-      ).pipe(Layer.provideMerge(appLayerOn(port)))
+      ).pipe(Layer.provideMerge(paneLayerOn(port)))
 
     const toggleTwiceOverlapping = Effect.fnUntraced(function* (port: number, statusChangeCount: number) {
       const gate = yield* Deferred.make<void>()
 
       return yield* Effect.gen(function* () {
-        const actor = yield* createEffectActor(clientsMachine)
+        const pane = yield* mountPane
         const statusChanges = yield* recordStatusChanges
 
-        yield* send(actor, { type: "SERVER.TOGGLE" })
-        yield* reach(actor, isToggling)
-        yield* send(actor, { type: "SERVER.TOGGLE" })
-        yield* reach(actor, (snapshot) => snapshot.context.queuedToggles === 1)
+        yield* press("server.toggle")
+        yield* reach(pane, isToggling)
+        yield* press("server.toggle")
+        yield* reach(pane, (model) => model.writes === 2)
         yield* Deferred.succeed(gate, undefined)
+        yield* reach(pane, isIdle)
 
         const changes = yield* statusChanges(statusChangeCount)
         const portBound = yield* portIsBound(port)
@@ -258,62 +265,62 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
       }).pipe(Effect.scoped, Effect.provide(togglesHeldUntil(gate, port)))
     })
 
-    describe("clients machine", () => {
+    describe("clients pane", () => {
       itWithApp.live("toggle starts the server on the injected port and toggle again stops it", () =>
         Effect.gen(function* () {
-          const actor = yield* createEffectActor(clientsMachine)
-          const initial = actor.getSnapshot().context.server
-          const port = yield* startServer(actor)
-          const listening = actor.getSnapshot().context.server
+          const pane = yield* mountPane
+          const initial = modelOf(pane).server
+          const port = yield* startServer(pane)
+          const listening = modelOf(pane).server
 
-          yield* send(actor, { type: "SERVER.TOGGLE" })
+          yield* press("server.toggle")
 
-          const stopped = yield* reach(actor, (snapshot) => ServerView.guards.Stopped(snapshot.context.server))
+          const stopped = yield* reach(pane, (model) => ServerView.guards.Stopped(model.server))
 
           expect(initial).toEqual(ServerView.cases.Initializing.make({}))
           expect(port).toBeGreaterThan(0)
           expect(listening).toEqual(ServerView.cases.Listening.make({ port }))
-          expect(stopped.context.server).toEqual(ServerView.cases.Stopped.make({}))
+          expect(stopped.server).toEqual(ServerView.cases.Stopped.make({}))
         }),
       )
 
       itWithApp.live("a demo app appears under its URL name and becomes active, and disconnecting it clears both", () =>
         Effect.gen(function* () {
-          const actor = yield* createEffectActor(clientsMachine)
-          const port = yield* startServer(actor)
+          const pane = yield* mountPane
+          const port = yield* startServer(pane)
           const app = yield* connectDemo(port, "demo-app")
-          const connected = yield* reach(actor, withClients(1))
+          const connected = yield* reach(pane, withClients(1))
 
           yield* Fiber.interrupt(app)
 
-          const disconnected = yield* reach(actor, withClients(0))
+          const disconnected = yield* reach(pane, withClients(0))
 
           expect(namesOf(connected)).toEqual(["demo-app"])
-          expect(connected.context.active).toEqual(Option.some(ClientId.make(1)))
-          expect(disconnected.context.clients).toEqual([])
-          expect(disconnected.context.active).toEqual(Option.none())
+          expect(connected.active).toEqual(Option.some(ClientId.make(1)))
+          expect(disconnected.clients).toEqual([])
+          expect(disconnected.active).toEqual(Option.none())
         }),
       )
 
       itWithApp.live("activate selects the client under the cursor", () =>
         Effect.gen(function* () {
-          const actor = yield* createEffectActor(clientsMachine)
-          const port = yield* startServer(actor)
+          const pane = yield* mountPane
+          const port = yield* startServer(pane)
 
           yield* connectDemo(port, "first")
-          yield* reach(actor, withClients(1))
+          yield* reach(pane, withClients(1))
           yield* connectDemo(port, "second")
 
-          const before = yield* reach(actor, withClients(2))
+          const before = yield* reach(pane, withClients(2))
 
-          yield* sendAll(actor, [{ type: "CURSOR.NEXT" }, { type: "CLIENT.ACTIVATE" }])
+          yield* press("client.next", "client.select")
 
-          const after = yield* reach(actor, (snapshot) => Option.contains(snapshot.context.active, ClientId.make(2)))
+          const after = yield* reach(pane, (model) => Option.contains(model.active, ClientId.make(2)))
 
           expect(namesOf(before)).toEqual(["first", "second"])
-          expect(before.context.active).toEqual(Option.some(ClientId.make(1)))
-          expect(after.context.cursor).toBe(1)
-          expect(after.context.active).toEqual(Option.some(ClientId.make(2)))
+          expect(before.active).toEqual(Option.some(ClientId.make(1)))
+          expect(after.cursor).toBe(1)
+          expect(after.active).toEqual(Option.some(ClientId.make(2)))
         }),
       )
 
@@ -322,18 +329,15 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           Effect.gen(function* () {
             const { result, lines } = yield* withLogLines(
               Effect.gen(function* () {
-                const actor = yield* createEffectActor(clientsMachine)
-                const port = yield* startServer(actor)
+                const pane = yield* mountPane
+                const port = yield* startServer(pane)
 
                 yield* connectDemo(port, "first")
-                yield* reach(actor, withClients(1))
+                yield* reach(pane, withClients(1))
                 yield* connectDemo(port, "second")
-                yield* reach(actor, withClients(2))
-                yield* sendAll(actor, [{ type: "CURSOR.NEXT" }, { type: "CLIENT.ACTIVATE" }])
-                yield* reach(
-                  actor,
-                  (snapshot) => Option.contains(snapshot.context.active, ClientId.make(2)) && isIdle(snapshot),
-                )
+                yield* reach(pane, withClients(2))
+                yield* press("client.next", "client.select")
+                yield* reach(pane, (model) => Option.contains(model.active, ClientId.make(2)) && isIdle(model))
 
                 const writes = yield* SessionWrites.use((sessionWrites) => sessionWrites.current)
 
@@ -358,28 +362,58 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
       itWithApp.live("the cursor stops at the last client and at the first, so activate still finds a client", () =>
         Effect.gen(function* () {
-          const actor = yield* createEffectActor(clientsMachine)
-          const port = yield* startServer(actor)
+          const pane = yield* mountPane
+          const port = yield* startServer(pane)
 
           yield* connectDemo(port, "first")
-          yield* reach(actor, withClients(1))
+          yield* reach(pane, withClients(1))
           yield* connectDemo(port, "second")
-          yield* reach(actor, withClients(2))
+          yield* reach(pane, withClients(2))
 
-          yield* sendAll(actor, [{ type: "CURSOR.NEXT" }, { type: "CURSOR.NEXT" }, { type: "CLIENT.ACTIVATE" }])
+          yield* press("client.next", "client.next", "client.select")
 
-          const pastLast = yield* reach(actor, (snapshot) => Option.contains(snapshot.context.active, ClientId.make(2)))
+          const pastLast = yield* reach(pane, (model) => Option.contains(model.active, ClientId.make(2)))
 
-          yield* sendAll(actor, [{ type: "CURSOR.PREV" }, { type: "CURSOR.PREV" }, { type: "CLIENT.ACTIVATE" }])
+          yield* press("client.prev", "client.prev", "client.select")
 
-          const pastFirst = yield* reach(actor, (snapshot) =>
-            Option.contains(snapshot.context.active, ClientId.make(1)),
-          )
+          const pastFirst = yield* reach(pane, (model) => Option.contains(model.active, ClientId.make(1)))
 
-          expect({ pastLast: pastLast.context.cursor, pastFirst: pastFirst.context.cursor }).toEqual({
+          expect({ pastLast: pastLast.cursor, pastFirst: pastFirst.cursor }).toEqual({
             pastLast: 1,
             pastFirst: 0,
           })
+        }),
+      )
+
+      itWithApp.live("a client activated in the same read as another activation is ignored", () =>
+        Effect.gen(function* () {
+          const pane = yield* mountPane
+          const port = yield* startServer(pane)
+
+          yield* connectDemo(port, "first")
+          yield* reach(pane, withClients(1))
+          yield* connectDemo(port, "second")
+          yield* reach(pane, withClients(2))
+
+          const before = yield* writesMade
+          const after = yield* writesMadeAfter(pane, ["client.next", "client.select", "client.prev", "client.select"])
+
+          expect(after - before).toBe(1)
+
+          const settled = yield* reach(pane, (model) => Option.contains(model.active, ClientId.make(2)))
+
+          expect(settled.cursor).toBe(0)
+        }),
+      )
+
+      itWithApp.live("a stop in the same read as a start is ignored, and the server listens", () =>
+        Effect.gen(function* () {
+          const pane = yield* mountPane
+          const writes = yield* writesMadeAfter(pane, ["server.start", "server.stop"])
+
+          expect(writes).toBe(1)
+
+          yield* reach(pane, isListening)
         }),
       )
 
@@ -387,22 +421,22 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
         "when the client under the cursor leaves, the cursor steps back onto the last remaining client",
         () =>
           Effect.gen(function* () {
-            const actor = yield* createEffectActor(clientsMachine)
-            const port = yield* startServer(actor)
+            const pane = yield* mountPane
+            const port = yield* startServer(pane)
 
             yield* connectDemo(port, "first")
-            yield* reach(actor, withClients(1))
+            yield* reach(pane, withClients(1))
 
             const second = yield* connectDemo(port, "second")
 
-            yield* reach(actor, withClients(2))
-            yield* send(actor, { type: "CURSOR.NEXT" })
-            yield* reach(actor, (snapshot) => snapshot.context.cursor === 1)
+            yield* reach(pane, withClients(2))
+            yield* press("client.next")
+            yield* reach(pane, (model) => model.cursor === 1)
             yield* Fiber.interrupt(second)
 
-            const remaining = yield* reach(actor, withClients(1))
+            const remaining = yield* reach(pane, withClients(1))
 
-            expect(remaining.context.cursor).toBe(0)
+            expect(remaining.cursor).toBe(0)
           }),
       )
 
@@ -413,14 +447,14 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             const port = occupied.address.port
 
             const server = yield* Effect.gen(function* () {
-              const actor = yield* createEffectActor(clientsMachine)
+              const pane = yield* mountPane
 
-              yield* send(actor, { type: "SERVER.TOGGLE" })
+              yield* press("server.toggle")
 
-              const failed = yield* reach(actor, (snapshot) => ServerView.guards.Failed(snapshot.context.server))
+              const failed = yield* reach(pane, (model) => ServerView.guards.Failed(model.server))
 
-              return failed.context.server
-            }).pipe(Effect.scoped, Effect.provide(appLayerOn(port)))
+              return failed.server
+            }).pipe(Effect.scoped, Effect.provide(paneLayerOn(port)))
 
             expect(server).toEqual(
               ServerView.cases.Failed.make({
@@ -441,22 +475,19 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           yield* BunWebSocketServer.make(port).pipe(Scope.provide(held))
 
           const servers = yield* Effect.gen(function* () {
-            const actor = yield* createEffectActor(clientsMachine)
+            const pane = yield* mountPane
 
-            yield* send(actor, { type: "SERVER.TOGGLE" })
+            yield* press("server.toggle")
 
-            const failed = yield* reach(
-              actor,
-              (snapshot) => ServerView.guards.Failed(snapshot.context.server) && isIdle(snapshot),
-            )
+            const failed = yield* reach(pane, (model) => ServerView.guards.Failed(model.server) && isIdle(model))
 
             yield* Scope.close(held, Exit.void)
-            yield* send(actor, { type: "SERVER.TOGGLE" })
+            yield* press("server.toggle")
 
-            const listening = yield* reach(actor, isListening)
+            const listening = yield* reach(pane, isListening)
 
-            return { failed: failed.context.server, listening: listening.context.server }
-          }).pipe(Effect.scoped, Effect.provide(appLayerOn(port)))
+            return { failed: failed.server, listening: listening.server }
+          }).pipe(Effect.scoped, Effect.provide(paneLayerOn(port)))
 
           expect(ServerView.guards.Failed(servers.failed)).toBe(true)
 
@@ -481,16 +512,16 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
             const port = yield* freePort
 
             const outcomes = yield* Effect.gen(function* () {
-              const actor = yield* createEffectActor(clientsMachine)
+              const pane = yield* mountPane
               const statusChanges = yield* recordStatusChanges
 
               return yield* Stream.fromIterable(expectedBurstOutcomes(port)).pipe(
-                Stream.mapEffect(playBurst(actor, port, statusChanges)),
+                Stream.mapEffect(playBurst(pane, port, statusChanges)),
                 Stream.takeUntil(({ expected, outcome }) => !Equal.equals(expected, outcome)),
                 Stream.map(({ outcome }) => outcome),
                 Stream.runCollect,
               )
-            }).pipe(Effect.scoped, Effect.provide(appLayerOn(port)))
+            }).pipe(Effect.scoped, Effect.provide(paneLayerOn(port)))
 
             expect(outcomes).toEqual(expectedBurstOutcomes(port))
           }),
@@ -522,25 +553,25 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
         }),
       )
 
-      it.effect(
+      itWithHost.effect(
         "pure projection: the connection log lists server and client changes newest first, each at the time it arrived",
         () =>
           Effect.gen(function* () {
             const feed = yield* scriptedClients
-            const actor = yield* createEffectActor(clientsMachine).pipe(Effect.provide(feed.layer))
+            const pane = yield* mountPane.pipe(Effect.provide(feed.layer))
             const checkout = client(1, "checkout-api", 0)
             const catalog = client(2, "catalog-worker", 5)
 
             yield* feed.server(ServerStatus.Listening({ port: 34_437 }), 1)
-            yield* feed.clients({ clients: [checkout], active: Option.some(checkout.id) }, 3, actor)
+            yield* feed.clients({ clients: [checkout], active: Option.some(checkout.id) }, 3, pane)
             yield* TestClock.adjust("5 seconds")
-            yield* feed.clients({ clients: [checkout, catalog], active: Option.some(checkout.id) }, 4, actor)
+            yield* feed.clients({ clients: [checkout, catalog], active: Option.some(checkout.id) }, 4, pane)
             yield* TestClock.adjust("5 seconds")
-            yield* feed.clients({ clients: [catalog], active: Option.some(catalog.id) }, 6, actor)
+            yield* feed.clients({ clients: [catalog], active: Option.some(catalog.id) }, 6, pane)
             yield* TestClock.adjust("5 seconds")
-            yield* feed.server(ServerStatus.Stopped(), 7, actor)
+            yield* feed.server(ServerStatus.Stopped(), 7, pane)
 
-            expect(Array.map(actor.getSnapshot().context.log, logLine)).toEqual([
+            expect(Array.map(modelOf(pane).log, logLine)).toEqual([
               "15s server stopped",
               "10s catalog-worker made active",
               "10s checkout-api disconnected",
@@ -552,29 +583,51 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           }),
       )
 
-      it.effect(
+      itWithHost.effect("pure projection: the clock stops while the pane is hidden and goes on when it shows", () =>
+        Effect.gen(function* () {
+          const feed = yield* scriptedClients
+          const pane = yield* mountPane.pipe(Effect.provide(feed.layer))
+          const seconds = Effect.sync(() => DateTime.toEpochMillis(modelOf(pane).now) / 1000)
+
+          pane.setProps({ focus: "main", active: false })
+          yield* TestClock.adjust("5 seconds")
+          yield* TestHost.settle
+
+          const hidden = yield* seconds
+
+          pane.setProps({ focus: "main", active: true })
+          yield* TestClock.adjust("5 seconds")
+          yield* TestHost.settle
+
+          const shown = yield* seconds
+
+          expect([hidden, shown]).toEqual([0, 10])
+        }),
+      )
+
+      itWithHost.effect(
         "pure projection: j in the details scrolls them for the selected client, and a new selection starts at the top",
         () =>
           Effect.gen(function* () {
             const feed = yield* scriptedClients
-            const actor = yield* createEffectActor(clientsMachine).pipe(Effect.provide(feed.layer))
+            const pane = yield* mountPane.pipe(Effect.provide(feed.layer))
             const checkout = client(1, "checkout-api", 0)
             const catalog = client(2, "catalog-worker", 0)
 
-            yield* feed.clients({ clients: [checkout, catalog], active: Option.some(checkout.id) }, 3, actor)
-            yield* sendAll(actor, [{ type: "DETAILS.SCROLL_DOWN" }, { type: "DETAILS.SCROLL_DOWN" }])
+            yield* feed.clients({ clients: [checkout, catalog], active: Option.some(checkout.id) }, 3, pane)
+            yield* press("details.down", "details.down")
 
-            const scrolled = yield* reach(actor, (snapshot) => detailsOffset(snapshot.context) === 2)
+            const scrolled = yield* reach(pane, (model) => detailsOffset(model) === 2)
 
-            yield* send(actor, { type: "CURSOR.NEXT" })
+            yield* press("client.next")
 
-            const moved = yield* reach(actor, (snapshot) => snapshot.context.cursor === 1)
+            const moved = yield* reach(pane, (model) => model.cursor === 1)
 
             expect([
-              scrolled.context.cursor,
-              Array.map(Array.drop(clientDetails(scrolled.context), 2), detailText),
-              detailsOffset(moved.context),
-              Array.map(clientDetails(moved.context), detailText)[0],
+              scrolled.cursor,
+              Array.map(Array.drop(clientDetails(scrolled), 2), detailText),
+              detailsOffset(moved),
+              Array.map(clientDetails(moved), detailText)[0],
             ]).toEqual([
               0,
               [
@@ -593,35 +646,31 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           }),
       )
 
-      it.effect(
+      itWithHost.effect(
         "pure projection: a client left and returned to shows its details from the top, as does one the cursor clamps back to",
         () =>
           Effect.gen(function* () {
             const feed = yield* scriptedClients
-            const actor = yield* createEffectActor(clientsMachine).pipe(Effect.provide(feed.layer))
+            const pane = yield* mountPane.pipe(Effect.provide(feed.layer))
             const checkout = client(1, "checkout-api", 0)
             const catalog = client(2, "catalog-worker", 0)
 
-            yield* feed.clients({ clients: [checkout, catalog], active: Option.some(checkout.id) }, 3, actor)
-            yield* sendAll(actor, [{ type: "DETAILS.SCROLL_DOWN" }, { type: "DETAILS.SCROLL_DOWN" }])
-            yield* reach(actor, (snapshot) => detailsOffset(snapshot.context) === 2)
-            yield* send(actor, { type: "CURSOR.NEXT" })
-            yield* reach(actor, (snapshot) => snapshot.context.cursor === 1)
-            yield* send(actor, { type: "CURSOR.PREV" })
+            yield* feed.clients({ clients: [checkout, catalog], active: Option.some(checkout.id) }, 3, pane)
+            yield* press("details.down", "details.down")
+            yield* reach(pane, (model) => detailsOffset(model) === 2)
+            yield* press("client.next")
+            yield* reach(pane, (model) => model.cursor === 1)
+            yield* press("client.prev")
 
-            const returned = yield* reach(actor, (snapshot) => snapshot.context.cursor === 0)
+            const returned = yield* reach(pane, (model) => model.cursor === 0)
 
-            yield* sendAll(actor, [
-              { type: "DETAILS.SCROLL_DOWN" },
-              { type: "DETAILS.SCROLL_DOWN" },
-              { type: "CURSOR.NEXT" },
-            ])
-            yield* reach(actor, (snapshot) => snapshot.context.cursor === 1)
-            yield* feed.clients({ clients: [checkout], active: Option.some(checkout.id) }, 4, actor)
+            yield* press("details.down", "details.down", "client.next")
+            yield* reach(pane, (model) => model.cursor === 1)
+            yield* feed.clients({ clients: [checkout], active: Option.some(checkout.id) }, 4, pane)
 
-            const clamped = actor.getSnapshot()
+            const clamped = modelOf(pane)
 
-            expect([headingShown(returned), clamped.context.cursor, headingShown(clamped)]).toEqual([
+            expect([headingShown(returned), clamped.cursor, headingShown(clamped)]).toEqual([
               "checkout-api · #1 · active",
               0,
               "checkout-api · #1 · active",
@@ -629,19 +678,19 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           }),
       )
 
-      it.effect(
+      itWithHost.effect(
         "pure projection: with no client selected, j scrolls to the server's facts, and a failure's reason",
         () =>
           Effect.gen(function* () {
             const feed = yield* scriptedClients
-            const actor = yield* createEffectActor(clientsMachine).pipe(Effect.provide(feed.layer))
+            const pane = yield* mountPane.pipe(Effect.provide(feed.layer))
 
-            yield* feed.server(ServerStatus.Failed({ port: 34_437, cause: portInUse(34_437) }), 1, actor)
-            yield* sendAll(actor, Array.replicate({ type: "DETAILS.SCROLL_DOWN" } as const, 3))
+            yield* feed.server(ServerStatus.Failed({ port: 34_437, cause: portInUse(34_437) }), 1, pane)
+            yield* press(...Array.replicate("details.down" as const, 3))
 
-            const scrolled = yield* reach(actor, (snapshot) => detailsOffset(snapshot.context) === 3)
+            const scrolled = yield* reach(pane, (model) => detailsOffset(model) === 3)
 
-            expect(Array.map(Array.drop(clientDetails(scrolled.context), 3), detailText)).toEqual([
+            expect(Array.map(Array.drop(clientDetails(scrolled), 3), detailText)).toEqual([
               "Status failed to start on port 34437",
               "Reason Failed to start server. Is port 34437 in use?",
               "Clients 0 connected",
@@ -649,12 +698,12 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           }),
       )
 
-      it.effect(
+      itWithHost.effect(
         "pure projection: the connection log keeps only its newest 50 entries through connect and disconnect churn",
         () =>
           Effect.gen(function* () {
             const feed = yield* scriptedClients
-            const actor = yield* createEffectActor(clientsMachine).pipe(Effect.provide(feed.layer))
+            const pane = yield* mountPane.pipe(Effect.provide(feed.layer))
             const checkout = client(1, "checkout-api", 0)
 
             yield* Effect.forEach(
@@ -662,11 +711,11 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
               (second) =>
                 feed
                   .clients({ clients: second % 2 === 0 ? [checkout] : [], active: Option.none() }, 0)
-                  .pipe(Effect.andThen(reach(actor, arrived(second))), Effect.andThen(TestClock.adjust("1 second"))),
+                  .pipe(Effect.andThen(reach(pane, arrived(second))), Effect.andThen(TestClock.adjust("1 second"))),
               { concurrency: 1, discard: true },
             )
 
-            const log = actor.getSnapshot().context.log
+            const log = modelOf(pane).log
 
             expect([log.length, ...Array.map(Array.take(log, 2), logLine), logLine(log[49]!)]).toEqual([
               50,
@@ -677,23 +726,85 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
           }),
       )
 
-      it.effect("pure projection: details scrolling stops at the last line", () =>
+      itWithHost.effect("pure projection: details scrolling stops at the last line", () =>
         Effect.gen(function* () {
           const feed = yield* scriptedClients
-          const actor = yield* createEffectActor(clientsMachine).pipe(Effect.provide(feed.layer))
+          const pane = yield* mountPane.pipe(Effect.provide(feed.layer))
           const checkout = client(1, "checkout-api", 0)
 
-          yield* feed.clients({ clients: [checkout], active: Option.some(checkout.id) }, 2, actor)
-          yield* sendAll(actor, Array.replicate({ type: "DETAILS.SCROLL_DOWN" } as const, 20))
+          yield* feed.clients({ clients: [checkout], active: Option.some(checkout.id) }, 2, pane)
+          yield* press(...Array.replicate("details.down" as const, 20))
 
-          const bottom = yield* reach(actor, (snapshot) => detailsOffset(snapshot.context) === 9)
+          const bottom = yield* reach(pane, (model) => detailsOffset(model) === 9)
 
-          yield* send(actor, { type: "DETAILS.SCROLL_UP" })
+          yield* press("details.up")
 
-          const back = yield* reach(actor, (snapshot) => detailsOffset(snapshot.context) < 9)
+          const back = yield* reach(pane, (model) => detailsOffset(model) < 9)
 
-          expect([detailsOffset(back.context), clientDetails(bottom.context).length]).toEqual([8, 10])
+          expect([detailsOffset(back), clientDetails(bottom).length]).toEqual([8, 10])
         }),
+      )
+
+      itWithHost.effect("a start pressed while a toggle runs is dropped, and one pressed after it runs", () =>
+        Effect.gen(function* () {
+          const feed = yield* scriptedClients
+          const gate = yield* Deferred.make<void>()
+          const asked = yield* Ref.make<ReadonlyArray<string>>([])
+          const written = { result: ServerStatus.Stopped(), revision: SessionRevision.make(1) }
+
+          const writes = Layer.mock(SessionWrites)({
+            toggleServer: () =>
+              Ref.update(asked, Array.append("toggle")).pipe(Effect.andThen(Deferred.await(gate)), Effect.as(written)),
+            startServer: () => Ref.update(asked, Array.append("start")).pipe(Effect.as(written)),
+          })
+
+          const pane = yield* mountPane.pipe(Effect.provide([feed.layer, writes]))
+
+          yield* press("server.toggle", "server.start")
+          yield* reach(pane, isToggling)
+          yield* Deferred.succeed(gate, undefined)
+          yield* reach(pane, isIdle)
+
+          const whileToggling = yield* Ref.get(asked)
+
+          yield* press("server.start")
+          yield* reach(pane, isIdle)
+
+          expect([whileToggling, yield* Ref.get(asked)]).toEqual([["toggle"], ["toggle", "start"]])
+        }),
+      )
+
+      itWithHost.effect(
+        "a pane that is not shown moves its cursor, and leaves the details and copy keys to others",
+        () =>
+          Effect.gen(function* () {
+            const feed = yield* scriptedClients
+            const services = yield* Layer.build(feed.layer)
+            const { next } = Context.get(services, CommandRequests)
+
+            const pane = yield* TestHost.mount(ClientsPane, { focus: "main", active: false }).pipe(
+              Effect.provideContext(services),
+            )
+
+            const view = {
+              clients: [client(1, "checkout-api", 0), client(2, "catalog-worker", 0)],
+              active: Option.none(),
+            }
+
+            yield* feed.clients(view, 2, pane)
+            yield* press("details.down", "selection.copy", "client.next")
+
+            const hidden = yield* reach(pane, (model) => model.cursor === 1)
+
+            pane.setProps({ focus: "main", active: true })
+            yield* press("details.down", "selection.copy")
+
+            const shown = yield* reach(pane, (model) => detailsOffset(model) === 1)
+            const firstRequest = yield* next
+
+            expect([detailsOffset(hidden), detailsOffset(shown)]).toEqual([0, 1])
+            expect(firstRequest).toEqual(CommandRequest.cases.Copy.make({ selected: clientsSelected(shown) }))
+          }),
       )
     })
 
@@ -708,11 +819,8 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
       Blank: () => "",
     })
 
-    const headingShown = (snapshot: ClientsSnapshot) =>
-      detailText(
-        Array.drop(clientDetails(snapshot.context), detailsOffset(snapshot.context))[0] ??
-          DetailLine.cases.Blank.make({}),
-      )
+    const headingShown = (model: ClientsModel) =>
+      detailText(Array.drop(clientDetails(model), detailsOffset(model))[0] ?? DetailLine.cases.Blank.make({}))
 
     const scriptedClients = Effect.gen(function* () {
       const statuses = yield* Queue.unbounded<ServerStatus>()
@@ -730,10 +838,10 @@ for (const { where, on: appLayerOn, collectsHere } of appLayersOn) {
 
       return {
         layer,
-        server: (status: ServerStatus, entries: number, actor?: ClientsActor) =>
-          Queue.offer(statuses, status).pipe(Effect.andThen(logLength(Option.fromNullishOr(actor), entries))),
-        clients: (view: ClientsView, entries: number, actor?: ClientsActor) =>
-          Queue.offer(views, view).pipe(Effect.andThen(logLength(Option.fromNullishOr(actor), entries))),
+        server: (status: ServerStatus, entries: number, pane?: MountedPane) =>
+          Queue.offer(statuses, status).pipe(Effect.andThen(logLength(Option.fromNullishOr(pane), entries))),
+        clients: (view: ClientsView, entries: number, pane?: MountedPane) =>
+          Queue.offer(views, view).pipe(Effect.andThen(logLength(Option.fromNullishOr(pane), entries))),
       }
     })
   })

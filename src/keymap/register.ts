@@ -10,10 +10,9 @@ import type { SnapshotFrom } from "xstate"
 
 import { appMachine, topMode } from "@efftui/app/machine.ts"
 import type { AppEvent, Mode, Pane } from "@efftui/app/machine.ts"
+import type { MountedPanes } from "@efftui/app/panes.ts"
 import { SurfaceId } from "@efftui/app/surfaces.ts"
 import { switchesViews, ViewId } from "@efftui/app/views.ts"
-import { clients } from "@efftui/clients/views/list/atoms.ts"
-import type { ClientsEvent } from "@efftui/clients/views/list/machine.ts"
 import { commands, detailsCopyOwners, detailsOwners, selectionOwners } from "@efftui/commands/atoms.ts"
 import type { DetailsScroll, SelectionCommand } from "@efftui/commands/atoms.ts"
 import type { CommandsEvent } from "@efftui/commands/machine.ts"
@@ -111,7 +110,8 @@ const commandsIn = (layer: LayerName) =>
     Array.contains(Definitions[name].layers, layer) ? [id] : [],
   )
 
-const showAppState = (keymap: AppKeymap, { context }: SnapshotFrom<typeof appMachine>) => {
+const showAppState = (keymap: AppKeymap, panes: MountedPanes, { context }: SnapshotFrom<typeof appMachine>) => {
+  panes.show(context)
   keymap.setData(dataKeys.focus, context.focus)
   keymap.setData(dataKeys.mode, topMode(context.modes))
   keymap.setData(dataKeys.surface, context.surface)
@@ -120,16 +120,16 @@ const showAppState = (keymap: AppKeymap, { context }: SnapshotFrom<typeof appMac
 }
 
 /** `EffectActor.send` only queues an event for the actor's fiber, after the rest of the terminal read is matched. */
-const appEventSender = (keymap: AppKeymap, actor: AppActor) => {
+const appEventSender = (keymap: AppKeymap, panes: MountedPanes, actor: AppActor) => {
   const expected = MutableRef.make(actor.getSnapshot())
 
-  showAppState(keymap, MutableRef.get(expected))
+  showAppState(keymap, panes, MutableRef.get(expected))
 
   return (event: AppEvent) => {
     const [next] = transition(appMachine, MutableRef.get(expected), event)
 
     MutableRef.set(expected, next)
-    showAppState(keymap, next)
+    showAppState(keymap, panes, next)
     actor.send(event)
   }
 }
@@ -142,10 +142,11 @@ const ownerOf = <A>(owners: Record<SurfaceId, Partial<Record<ViewId, A>>>, conte
 const commandRuns = (
   registry: AtomRegistry.AtomRegistry,
   sendApp: (event: AppEvent) => void,
+  panes: MountedPanes,
   helpScroll: HelpScroll,
 ) => {
   const send = (event: AppEvent) => () => sendApp(event)
-  const sendClients = (event: ClientsEvent) => () => registry.set(clients.send, event)
+  const publish = (command: CommandId) => () => panes.publish(command)
   const sendTracer = (event: TracerEvent) => () => registry.set(tracer.send, event)
   const sendMetrics = (event: MetricsEvent) => () => registry.set(metricsSection.send, event)
   const sendTimeline = (event: TimelineEvent) => () => registry.set(timeline.send, event)
@@ -168,9 +169,9 @@ const commandRuns = (
       onSome: (pane) => panels[pane](event),
     })
 
-  const sendSelection = (command: SelectionCommand) => (context: KeyContext) =>
+  const sendSelection = (id: CommandId, command: SelectionCommand) => (context: KeyContext) =>
     Option.match(ownerOf(selectionOwners, context), {
-      onNone: () => undefined,
+      onNone: publish(id),
       onSome: (owner) => registry.set(owner, command),
     })
 
@@ -178,14 +179,14 @@ const commandRuns = (
     ownerOf(detailsCopyOwners, context).pipe(
       Option.filter(() => detailsFocused(context)),
       Option.match({
-        onNone: () => sendSelection({ type: "VALUE.COPY" })(context),
+        onNone: () => sendSelection("selection.copy", { type: "VALUE.COPY" })(context),
         onSome: (owner) => registry.set(owner, { type: "DETAILS.COPY" }),
       }),
     )
 
-  const scrollDetails = (event: DetailsScroll) => (context: KeyContext) =>
+  const scrollDetails = (id: CommandId, event: DetailsScroll) => (context: KeyContext) =>
     Option.match(ownerOf(detailsOwners, context), {
-      onNone: () => undefined,
+      onNone: publish(id),
       onSome: (owner) => registry.set(owner, event),
     })
 
@@ -206,8 +207,8 @@ const commandRuns = (
     "mode.pop": send({ type: "MODE.POP" }),
     "pane.next": send({ type: "PANE.NEXT" }),
     "pane.prev": send({ type: "PANE.PREV" }),
-    "details.down": scrollDetails({ type: "DETAILS.SCROLL_DOWN" }),
-    "details.up": scrollDetails({ type: "DETAILS.SCROLL_UP" }),
+    "details.down": scrollDetails("details.down", { type: "DETAILS.SCROLL_DOWN" }),
+    "details.up": scrollDetails("details.up", { type: "DETAILS.SCROLL_UP" }),
     "surface.next": send({ type: "SURFACE.NEXT" }),
     "surface.prev": send({ type: "SURFACE.PREV" }),
     "view.next": send({ type: "VIEW.NEXT" }),
@@ -236,13 +237,13 @@ const commandRuns = (
     },
     "session.export": sendCommands({ type: "SESSION.EXPORT" }),
     "selection.copy": copyValue,
-    "selection.reveal": sendSelection({ type: "LOCATION.REVEAL" }),
-    "server.start": sendClients({ type: "SERVER.START" }),
-    "server.stop": sendClients({ type: "SERVER.STOP" }),
-    "server.toggle": sendClients({ type: "SERVER.TOGGLE" }),
-    "client.next": sendClients({ type: "CURSOR.NEXT" }),
-    "client.prev": sendClients({ type: "CURSOR.PREV" }),
-    "client.select": sendClients({ type: "CLIENT.ACTIVATE" }),
+    "selection.reveal": sendSelection("selection.reveal", { type: "LOCATION.REVEAL" }),
+    "server.start": publish("server.start"),
+    "server.stop": publish("server.stop"),
+    "server.toggle": publish("server.toggle"),
+    "client.next": publish("client.next"),
+    "client.prev": publish("client.prev"),
+    "client.select": publish("client.select"),
     "tracer.next": sendTracer({ type: "CURSOR.NEXT" }),
     "tracer.prev": sendTracer({ type: "CURSOR.PREV" }),
     "tracer.newest": sendTracer({ type: "CURSOR.NEWEST" }),
@@ -335,14 +336,16 @@ export const registerAppKeymap = ({
   registry,
   appActor,
   helpScroll,
+  panes,
 }: {
   readonly keymap: AppKeymap
   readonly keybinds: Keybinds
   readonly registry: AtomRegistry.AtomRegistry
   readonly appActor: AppActor
   readonly helpScroll: HelpScroll
+  readonly panes: MountedPanes
 }) => {
-  const runs = commandRuns(registry, appEventSender(keymap, appActor), helpScroll)
+  const runs = commandRuns(registry, appEventSender(keymap, panes, appActor), panes, helpScroll)
 
   const disposers = [
     keymap.registerLayerFields({

@@ -255,6 +255,13 @@ export const inventory: ReadonlyArray<Notices.Package> = [
     source: "https://github.com/Effect-TS/effect",
   }),
   npm({
+    name: "@effect/ui-opentui",
+    version: "4.2.2",
+    license: "MIT",
+    copyright: effectful,
+    source: "https://github.com/Effect-TS/effect",
+  }),
+  npm({
     name: "@opentui/core",
     version: "0.9.19",
     license: "MIT",
