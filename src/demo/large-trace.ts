@@ -17,13 +17,15 @@ const leaf = Effect.fn("large.leaf")(function* (index: number) {
 
 const child = Effect.fn("large.child")(function* (index: number) {
   yield* Effect.annotateCurrentSpan({ "child.index": index })
-  yield* Effect.forEach(Array.range(1, maxRetainedChildren), leaf, { discard: true })
+  yield* Effect.forEach(Array.range(1, maxRetainedChildren), leaf, { concurrency: 1, discard: true })
   yield* Effect.sleep(Duration.millis(20))
 })
 
 const largeTrace = Effect.gen(function* () {
-  yield* Effect.forEach(Array.range(1, childCount), child, { discard: true })
-  yield* Effect.logInfo(`sent ${1 + childCount * (1 + maxRetainedChildren)} spans; the root stays open`)
+  yield* Effect.forEach(Array.range(1, childCount), child, { concurrency: 1, discard: true })
+  yield* Effect.logInfo("sent every span; the root stays open").pipe(
+    Effect.annotateLogs({ spans: 1 + childCount * (1 + maxRetainedChildren) }),
+  )
 
   return yield* Effect.never
 }).pipe(Effect.withSpan("large.root"))

@@ -211,62 +211,69 @@ const debugContext = (
   }) satisfies PanelContext
 
 const service = (name: string, value: string) =>
-  DebugTree.node(
-    `context/${name}`,
-    name,
-    value,
-    DebugTree.NodeChildren.cases.Remote.make({ objectId: RemoteObjectId.make(name) }),
-  )
+  DebugTree.node({
+    key: `context/${name}`,
+    label: name,
+    detail: value,
+    children: DebugTree.NodeChildren.cases.Remote.make({ objectId: RemoteObjectId.make(name) }),
+  })
 
 const contextOf = (roots: ReadonlyArray<DebugTree.TreeNode>, shown: DebugFacts, phase: PanelPhase = "captured") =>
-  contextDetails(debugContext(roots, shown), phase)
+  contextDetails({ context: debugContext(roots, shown), phase })
 
 const spanFrame = (name: string, index: number) =>
-  DebugTree.node(
-    `span/${index}`,
-    name,
-    "authorize.ts:84:12",
-    DebugTree.nested([DebugTree.node(`span/${index}/0`, `${name}.attempt`, `${index}`)]),
-    DebugTree.NodeSubject.cases.Span.make({
+  DebugTree.node({
+    key: `span/${index}`,
+    label: name,
+    detail: "authorize.ts:84:12",
+    children: DebugTree.nested([
+      DebugTree.node({ key: `span/${index}/0`, label: `${name}.attempt`, detail: `${index}` }),
+    ]),
+    subject: DebugTree.NodeSubject.cases.Span.make({
       spanId: `${index}`.repeat(16),
       traceId: `${index}`.repeat(32),
       location: Option.some(at),
     }),
-  )
+  })
 
 const stackOf = (
   frames: ReadonlyArray<DebugTree.TreeNode>,
   roots: ReadonlyArray<DebugTree.TreeNode>,
   shown: DebugFacts,
 ) =>
-  spanStackDetails(
-    { ...debugContext(roots, shown), frames, ignoreList: ["Effect.*", "HttpRouter.*"], ignoreListEnabled: true },
-    "captured",
-  )
+  spanStackDetails({
+    context: {
+      ...debugContext(roots, shown),
+      frames,
+      ignoreList: ["Effect.*", "HttpRouter.*"],
+      ignoreListEnabled: true,
+    },
+    phase: "captured",
+  })
 
 const fiberRow = (record: FiberRecord) =>
-  DebugTree.node(
-    `fibers/fiber/${record.id}`,
-    `Fiber#${record.id}`,
-    "span",
-    DebugTree.leaf,
-    DebugTree.NodeSubject.cases.Fiber.make({ fiber: record }),
-  )
+  DebugTree.node({
+    key: `fibers/fiber/${record.id}`,
+    label: `Fiber#${record.id}`,
+    detail: "span",
+    children: DebugTree.leaf,
+    subject: DebugTree.NodeSubject.cases.Fiber.make({ fiber: record }),
+  })
 
 const fibersOf = (record: FiberRecord, shown: DebugFacts) =>
-  fibersDetails(debugContext([fiberRow(record)], shown), "captured")
+  fibersDetails({ context: debugContext([fiberRow(record)], shown), phase: "captured" })
 
-const toggleRow = DebugTree.node(
-  "pause-on-defects",
-  "☑ Pause debug on defects",
-  "",
-  DebugTree.leaf,
-  DebugTree.NodeSubject.cases.PauseOnDefects.make({}),
-)
+const toggleRow = DebugTree.node({
+  key: "pause-on-defects",
+  label: "☑ Pause debug on defects",
+  detail: "",
+  children: DebugTree.leaf,
+  subject: DebugTree.NodeSubject.cases.PauseOnDefects.make({}),
+})
 
 const breakpointsOf = (roots: ReadonlyArray<DebugTree.TreeNode>, shown: DebugFacts, cursor = 0) =>
-  breakpointsDetails(
-    {
+  breakpointsDetails({
+    context: {
       ...debugContext(roots, shown),
       tree: { ...DebugTree.treeOf(roots), cursor },
       attachment: Option.none(),
@@ -274,17 +281,17 @@ const breakpointsOf = (roots: ReadonlyArray<DebugTree.TreeNode>, shown: DebugFac
       toggleRequested: false,
       reveal: Option.some({ location: Option.some(at), values: Array.drop(roots, 1) }),
     },
-    "captured",
-  )
+    phase: "captured",
+  })
 
 const externalSpan = (index: number) =>
-  DebugTree.node(
-    `span/x${index}`,
-    "external span",
-    `x${index}`,
-    DebugTree.leaf,
-    DebugTree.NodeSubject.cases.ExternalSpan.make({ spanId: `x${index}`, traceId: `t${index}` }),
-  )
+  DebugTree.node({
+    key: `span/x${index}`,
+    label: "external span",
+    detail: `x${index}`,
+    children: DebugTree.leaf,
+    subject: DebugTree.NodeSubject.cases.ExternalSpan.make({ spanId: `x${index}`, traceId: `t${index}` }),
+  })
 
 const externalOf = (index: number) => stackOf([externalSpan(index)], [externalSpan(index)], stopped)
 

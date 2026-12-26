@@ -57,11 +57,11 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
                   headers: request.headers,
                 })
 
-                const forwarded =
-                  request.method === "PUT"
-                    ? HttpClientRequest.bodyText(incoming, yield* request.text, "application/json")
-                    : incoming
+                const withBody = request.text.pipe(
+                  Effect.map((text) => HttpClientRequest.bodyText(incoming, text, "application/json")),
+                )
 
+                const forwarded = yield* request.method === "PUT" ? withBody : Effect.succeed(incoming)
                 const response = yield* http.execute(forwarded)
                 const original = yield* response.text
 
@@ -73,13 +73,14 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
                 const written = yield* Function.pipe(
                   original,
-                  Schema.decodeEffect(Schema.fromJsonString(Schema.toCodecJson(PollingWritten))),
+                  Schema.decodeEffect(PollingWritten.pipe(Schema.toCodecJson, Schema.fromJsonString)),
                 )
 
-                const encoded = yield* Schema.encodeEffect(PollingWritten)(written)
+                const encoded = yield* Function.pipe(written, Schema.encodeEffect(PollingWritten))
 
-                const body = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
+                const body = yield* Function.pipe(
                   Struct.omit(encoded, ["projection", "instanceId"]),
+                  Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown)),
                 )
 
                 return HttpServerResponse.text(bodyKind === "missingFields" ? body : "{", {
@@ -102,7 +103,10 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
               .readFileString(path.join(serverHome, "efftui", "sessions", `${port}.json`))
               .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(SessionRecord))))
 
-            const record = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))({ ...original, apiUrl })
+            const record = yield* Function.pipe(
+              { ...original, apiUrl },
+              Schema.encodeEffect(Schema.fromJsonString(SessionRecord)),
+            )
 
             yield* fs.makeDirectory(directory, { recursive: true })
             yield* fs.writeFileString(path.join(directory, `${port}.json`), record)
@@ -116,7 +120,7 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
 
             const outcome = yield* Function.pipe(
               result.stdout,
-              Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({ _tag: Schema.String }))),
+              Schema.decodeEffect(Schema.fromJsonString(Schema.JsonObject)),
             )
 
             const client = yield* apiClient
@@ -127,7 +131,8 @@ for (const bodyKind of ["missingFields", "invalidJson"] as const) {
             expect(result.stderr).toContain("response this efftui cannot read")
             expect(result.stderr).toContain("write may have been applied")
             expect(current.polling.intervalMillis).toBe(750)
-            expect(yield* Ref.get(writes)).toBe(1)
+            const writeCount = yield* Ref.get(writes)
+            expect(writeCount).toBe(1)
           }).pipe(Effect.provide(FetchHttpClient.layer)),
           { settings: { server: { port } }, environment: { XDG_STATE_HOME: serverHome } },
         )

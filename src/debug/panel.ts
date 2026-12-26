@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Equal from "effect/Equal"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -72,22 +73,32 @@ export const initialPanel = { ...clearedPanel, viewport: 0, body: { columns: 0, 
 export const detailsIdentity = (tree: Tree): Option.Option<string> =>
   Option.map(cursorRow(tree), ({ node }) => node.key)
 
-export const withTree = (context: PanelContext, tree: Tree) => ({
+type ShownTree = Pick<PanelContext, "tree" | "details">
+
+export const withTree: {
+  (tree: Tree): (context: PanelContext) => ShownTree
+  (context: PanelContext, tree: Tree): ShownTree
+} = Function.dual(2, (context: PanelContext, tree: Tree): ShownTree => ({
   tree,
   details: Equal.equals(detailsIdentity(context.tree), detailsIdentity(tree)) ? context.details : Details.cursorAtTop,
-})
+}))
 
 const shownScroll = ({ tree, scroll, viewport }: PanelContext) =>
   scrollTopFor(scroll, tree.cursor, visibleRows(tree).length, viewport)
 
-export const cursorMoved = (context: PanelContext, offset: number) => {
+type MovedCursor = Pick<PanelContext, "tree" | "details" | "scroll">
+
+export const cursorMoved: {
+  (offset: number): (context: PanelContext) => MovedCursor
+  (context: PanelContext, offset: number): MovedCursor
+} = Function.dual(2, (context: PanelContext, offset: number): MovedCursor => {
   const tree = moveCursor(context.tree, offset)
 
   return {
     ...withTree(context, tree),
     scroll: scrollTopFor(shownScroll(context), tree.cursor, visibleRows(tree).length, context.viewport),
   }
-}
+})
 
 export const toggledNode = (context: PanelContext) =>
   Toggle.$match(toggleAtCursor(context.tree), {
@@ -161,35 +172,43 @@ const statePhases = {
 
 export const phaseOf = (value: PanelState): PanelPhase => statePhases[value]
 
-const decodeState = Schema.decodeUnknownSync(PanelState)
+const decodePanelState = Schema.decodeUnknownResult(PanelState)
+
+const decodeState = (value: StateValue) => Result.getOrThrow(decodePanelState(value))
 
 const panelLayout = (context: PanelContext): Split => split(context.body, "debug")
 
 export const detailsColumns = (context: PanelContext) =>
   isMeasured(context.body) ? detailsArea(panelLayout(context)).columns : Number.POSITIVE_INFINITY
 
-export type DetailsOf<Context> = (context: Context, phase: PanelPhase) => Details.DetailsView
+export type DetailsOf<Context> = (at: { readonly context: Context; readonly phase: PanelPhase }) => Details.DetailsView
 
-type DetailsArgs<Context> = { readonly context: Context; readonly value: StateValue }
+type DetailsArgs<Context> = {
+  readonly context: Context
+  readonly value: StateValue
+  readonly detailsOf: DetailsOf<Context>
+}
 
-export const detailsMoved = <Context extends PanelContext>(
-  { context, value }: DetailsArgs<Context>,
-  detailsOf: DetailsOf<Context>,
-  offset: number,
-) => ({
+export const detailsMoved = <Context extends PanelContext>({
+  context,
+  value,
+  detailsOf,
+  offset,
+}: DetailsArgs<Context> & { readonly offset: number }) => ({
   details: Details.movedCursor(
     context.details,
-    detailsOf(context, phaseOf(decodeState(value))).full,
+    detailsOf({ context, phase: phaseOf(decodeState(value)) }).full,
     detailsArea(panelLayout(context)).rows,
     offset,
   ),
 })
 
-export const detailsCopy = <Context extends PanelContext>(
-  { context, value }: DetailsArgs<Context>,
-  detailsOf: DetailsOf<Context>,
-): Option.Option<Copyable> =>
-  Details.copyAtCursor(context.details, detailsOf(context, phaseOf(decodeState(value))).full)
+export const detailsCopy = <Context extends PanelContext>({
+  context,
+  value,
+  detailsOf,
+}: DetailsArgs<Context>): Option.Option<Copyable> =>
+  Details.copyAtCursor(context.details, detailsOf({ context, phase: phaseOf(decodeState(value)) }).full)
 
 const decodeCopy = Schema.decodeUnknownOption(Schema.Option(Copyable))
 
@@ -229,7 +248,7 @@ export const panelPane =
     const top = shownScroll(context)
     const window = Array.take(Array.drop(rows, top), context.viewport)
     const phase = phaseOf(value)
-    const details = detailsOf(context, phase)
+    const details = detailsOf({ context, phase })
 
     return {
       phase,

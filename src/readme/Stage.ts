@@ -12,15 +12,14 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { mountApp } from "@efftui/app/mount.tsx"
 import { appLayer } from "@efftui/app/runtime.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import type { CapturedFrame } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
-import type { TestRendererSetup } from "@opentui/core/testing"
+import type { KeyInput } from "@opentui/core/testing"
 
 import { CommandFailed, SceneTimedOut } from "./error.ts"
-
-export type Key = Parameters<TestRendererSetup["mockInput"]["pressKey"]>[0]
 
 export type Modifiers = { readonly ctrl?: boolean; readonly shift?: boolean }
 
@@ -38,9 +37,9 @@ export type Stage = {
   readonly inspectPort: number
   /** Draws a frame and returns its cells with their colours. */
   readonly capture: Effect.Effect<CapturedFrame>
-  readonly key: (key: Key, modifiers?: Modifiers) => Effect.Effect<void>
-  readonly keys: (...keys: ReadonlyArray<Key>) => Effect.Effect<void>
-  readonly leader: (...keys: ReadonlyArray<Key>) => Effect.Effect<void>
+  readonly key: (key: KeyInput, modifiers?: Modifiers) => Effect.Effect<void>
+  readonly keys: (...keys: ReadonlyArray<KeyInput>) => Effect.Effect<void>
+  readonly leader: (...keys: ReadonlyArray<KeyInput>) => Effect.Effect<void>
   readonly enter: Effect.Effect<void>
   readonly paste: (text: string) => Effect.Effect<void>
   /** Draws frames until one shows `text`, failing with the last frame once `budget` has passed. */
@@ -75,7 +74,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
   yield* fs.makeDirectory(path.join(sandbox.XDG_CONFIG_HOME, "efftui"), { recursive: true })
   yield* fs.writeFileString(
     path.join(sandbox.XDG_CONFIG_HOME, "efftui", "config.json"),
-    JSON.stringify({ server: { port: options.port }, theme: options.theme }),
+    jsonLiteral({ server: { port: options.port }, theme: options.theme }),
   )
 
   const setup = yield* Effect.acquireRelease(
@@ -87,7 +86,9 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
 
   const copies = yield* Ref.make<ReadonlyArray<string>>([])
 
-  const layer = appLayer(terminalRecordingLayer(copies)).pipe(
+  const layer = copies.pipe(
+    terminalRecordingLayer,
+    appLayer,
     Layer.provideMerge(ConfigProvider.layerAdd(ConfigProvider.fromUnknown(sandbox), { asPrimary: true })),
   )
 
@@ -100,12 +101,13 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
 
   const capture = render.pipe(Effect.map(() => setup.captureSpans()))
 
-  const key = (pressed: Key, modifiers: Modifiers = {}) =>
+  const key = (pressed: KeyInput, modifiers: Modifiers = {}) =>
     Effect.sync(() => setup.mockInput.pressKey(pressed, modifiers)).pipe(Effect.andThen(render), Effect.asVoid)
 
-  const keys = (...names: ReadonlyArray<Key>) => Effect.forEach(names, (name) => key(name), { discard: true })
+  const keys = (...names: ReadonlyArray<KeyInput>) =>
+    Effect.forEach(names, (name) => key(name), { concurrency: 1, discard: true })
 
-  const leader = (...names: ReadonlyArray<Key>) => key("x", { ctrl: true }).pipe(Effect.andThen(keys(...names)))
+  const leader = (...names: ReadonlyArray<KeyInput>) => key("x", { ctrl: true }).pipe(Effect.andThen(keys(...names)))
 
   const enter = Effect.sync(() => setup.mockInput.pressEnter()).pipe(Effect.andThen(render), Effect.asVoid)
 
@@ -127,10 +129,10 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
     )
 
   const until = (text: string, budget?: Duration.Input) =>
-    frameWhere((frame) => frame.includes(text), JSON.stringify(text), budget)
+    frameWhere((frame) => frame.includes(text), jsonLiteral(text), budget)
 
   const untilGone = (text: string, budget?: Duration.Input) =>
-    frameWhere((frame) => !frame.includes(text), `no ${JSON.stringify(text)}`, budget)
+    frameWhere((frame) => !frame.includes(text), `no ${jsonLiteral(text)}`, budget)
 
   const inspectPort = options.port + 1
 
@@ -144,6 +146,7 @@ export const openStage = Effect.fn("Readme.openStage")(function* (options: Stage
           stdin: "pipe",
           stdout: "ignore",
           stderr: "ignore",
+          forceKillAfter: "5 seconds",
         }),
       )
       .pipe(

@@ -1,5 +1,6 @@
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -43,22 +44,31 @@ const spanStackIgnoreList = AppConfig.useSync(({ settings }) => settings.debug.s
 
 const spanNode = SpanFrame.$match({
   Span: ({ spanId, traceId, name, location, attributes }) =>
-    node(
-      `span/${spanId}`,
-      name,
-      Option.match(location, { onNone: () => "", onSome: shortLocationLabel }),
-      nested(variableNodes(`span/${spanId}`, attributes)),
-      NodeSubject.cases.Span.make({ spanId, traceId, location }),
-    ),
+    node({
+      key: `span/${spanId}`,
+      label: name,
+      detail: Option.match(location, { onNone: () => "", onSome: shortLocationLabel }),
+      children: nested(variableNodes(attributes, `span/${spanId}`)),
+      subject: NodeSubject.cases.Span.make({ spanId, traceId, location }),
+    }),
   ExternalSpan: ({ spanId, traceId }) =>
-    node(`span/${spanId}`, "external span", spanId, leaf, NodeSubject.cases.ExternalSpan.make({ spanId, traceId })),
+    node({
+      key: `span/${spanId}`,
+      label: "external span",
+      detail: spanId,
+      children: leaf,
+      subject: NodeSubject.cases.ExternalSpan.make({ spanId, traceId }),
+    }),
 })
 
 const captureSpanStack = createEffectLogic(
-  Effect.all({
-    frames: capturedRead((authority) => authority.spanStack(Option.none())),
-    ignoreList: spanStackIgnoreList,
-  }).pipe(
+  Effect.all(
+    {
+      frames: capturedRead((authority) => authority.spanStack(Option.none())),
+      ignoreList: spanStackIgnoreList,
+    },
+    { concurrency: 1 },
+  ).pipe(
     Effect.map(({ frames, ignoreList }) => ({ pause: frames.pause, frames: frames.value.map(spanNode), ignoreList })),
   ),
 )
@@ -69,34 +79,36 @@ const ignores = (patterns: ReadonlyArray<string>) => (frame: TreeNode) =>
 type Frame = { readonly frame: TreeNode; readonly index: number }
 
 const ignoredRun = ([{ frame, index }, ...rest]: Array.NonEmptyReadonlyArray<Frame>) =>
-  node(
-    `ignored/${frame.key}`,
-    "…ignored…",
-    "",
-    leaf,
-    NodeSubject.cases.Ignored.make({ first: index, count: rest.length + 1 }),
-  )
+  node({
+    key: `ignored/${frame.key}`,
+    label: "…ignored…",
+    detail: "",
+    children: leaf,
+    subject: NodeSubject.cases.Ignored.make({ first: index, count: rest.length + 1 }),
+  })
 
-export const visibleSpans = (
-  frames: ReadonlyArray<TreeNode>,
-  patterns: ReadonlyArray<string>,
-  enabled: boolean,
-): ReadonlyArray<TreeNode> => {
-  const ignored = ignores(patterns)
+export const visibleSpans: {
+  (patterns: ReadonlyArray<string>, enabled: boolean): (frames: ReadonlyArray<TreeNode>) => ReadonlyArray<TreeNode>
+  (frames: ReadonlyArray<TreeNode>, patterns: ReadonlyArray<string>, enabled: boolean): ReadonlyArray<TreeNode>
+} = Function.dual(
+  3,
+  (frames: ReadonlyArray<TreeNode>, patterns: ReadonlyArray<string>, enabled: boolean): ReadonlyArray<TreeNode> => {
+    const ignored = ignores(patterns)
 
-  return enabled
-    ? Array.match(
-        Array.map(frames, (frame, index): Frame => ({ frame, index })),
-        {
-          onEmpty: () => [],
-          onNonEmpty: (spans) =>
-            Array.groupWith(spans, (left, right) => ignored(left.frame) && ignored(right.frame)).map((run) =>
-              ignored(run[0].frame) ? ignoredRun(run) : run[0].frame,
-            ),
-        },
-      )
-    : frames
-}
+    return enabled
+      ? Array.match(
+          Array.map(frames, (frame, index): Frame => ({ frame, index })),
+          {
+            onEmpty: () => [],
+            onNonEmpty: (spans) =>
+              Array.groupWith(spans, (left, right) => ignored(left.frame) && ignored(right.frame)).map((run) =>
+                ignored(run[0].frame) ? ignoredRun(run) : run[0].frame,
+              ),
+          },
+        )
+      : frames
+  },
+)
 
 const SpanStackContext = Schema.Struct({
   ...PanelFields,
@@ -155,10 +167,10 @@ export const spanStackPanelMachine = setupEffect({
     "VIEWPORT.RESIZED": ({ event }) => ({ context: { body: event } }),
     "FACTS.CHANGED": ({ event }) => ({ context: { facts: event.facts } }),
     "IGNORE_LIST.TOGGLE": ({ context }) => ({ context: withRoots(context, !context.ignoreListEnabled) }),
-    "DETAILS.SCROLL_DOWN": (args) => ({ context: detailsMoved(args, spanStackDetails, 1) }),
-    "DETAILS.SCROLL_UP": (args) => ({ context: detailsMoved(args, spanStackDetails, -1) }),
+    "DETAILS.SCROLL_DOWN": (args) => ({ context: detailsMoved({ ...args, detailsOf: spanStackDetails, offset: 1 }) }),
+    "DETAILS.SCROLL_UP": (args) => ({ context: detailsMoved({ ...args, detailsOf: spanStackDetails, offset: -1 }) }),
     "DETAILS.COPY": (args, enq) =>
-      enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy(args, spanStackDetails) }),
+      enq(args.actions.requestDetailsCopy, { ...args, params: detailsCopy({ ...args, detailsOf: spanStackDetails }) }),
     "VALUE.COPY": (args, enq) => enq(args.actions.requestCopy, args),
     "LOCATION.REVEAL": (args, enq) => enq(args.actions.requestReveal, args),
   },

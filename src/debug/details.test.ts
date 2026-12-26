@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 
 import * as Details from "@efftui/ui/details.ts"
@@ -20,20 +21,28 @@ const text: PaneText = {
 const failedHints = (remedy: Remedy, heldElsewhere: boolean) => {
   const notice = PauseNotice.cases.Failed.make({ problem: Option.some("the attach failed"), remedy })
   const facts = { notice, current: CurrentFiber.cases.Unread.make({}), heldElsewhere }
-  const { full } = paneDetails(text, { ...initialPanel, facts }, "waiting", () => ({ full: [], summary: [] }))
 
-  return Array.flatMap(full, (line) => (Details.DetailLine.$is("Hint")(line) ? [line.text] : []))
+  const { full } = paneDetails({
+    text,
+    context: { ...initialPanel, facts },
+    phase: "waiting",
+    rowDetails: () => ({ full: [], summary: [] }),
+  })
+
+  return Function.pipe(
+    full,
+    Array.filter(Details.DetailLine.$is("Hint")),
+    Array.map((line) => line.text),
+  )
 }
 
-describe("the details of a failed debug session", () => {
-  test("offer Attach only when the remedy is not to follow the message and no other consumer holds the debugger", () => {
-    expect([
-      failedHints("StartDebuggee", false),
-      failedHints("TakeControl", false),
-      failedHints("StartDebuggee", true),
-      failedHints("TakeControl", true),
-      failedHints("FollowMessage", false),
-      failedHints("FollowMessage", true),
-    ]).toEqual([["Attach"], ["Attach"], [], [], [], []])
-  })
+test("a failed debug session offers Attach only when the remedy is not to follow the message and no other consumer holds the debugger", () => {
+  expect([
+    failedHints("StartDebuggee", false),
+    failedHints("TakeControl", false),
+    failedHints("StartDebuggee", true),
+    failedHints("TakeControl", true),
+    failedHints("FollowMessage", false),
+    failedHints("FollowMessage", true),
+  ]).toEqual([["Attach"], ["Attach"], [], [], [], []])
 })

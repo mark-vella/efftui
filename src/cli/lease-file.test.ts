@@ -3,6 +3,7 @@ import * as Array from "effect/Array"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
@@ -18,7 +19,7 @@ import { InstanceId } from "@efftui/server/Api.ts"
 import { Pid, SessionRecord } from "@efftui/server/record.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 
-import { forgetLease, storedLease, storeLease, sweepLeases } from "./lease-file.ts"
+import * as LeaseFile from "./lease-file.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -55,10 +56,10 @@ it.live(
         log: "unused",
       })
 
-      const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(SessionRecord))(record)
+      const encoded = yield* Function.pipe(record, Schema.encodeEffect(Schema.fromJsonString(SessionRecord)))
       const config = ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome }))
 
-      yield* storeLease(record, consumer, LeaseToken.make("old")).pipe(Effect.provide(config))
+      yield* LeaseFile.storeLease(record, consumer, LeaseToken.make("old")).pipe(Effect.provide(config))
 
       const outcomes = yield* Effect.forEach(
         Array.range(0, 11),
@@ -66,6 +67,7 @@ it.live(
           const handle = yield* spawner.spawn(
             ChildProcess.make(process.execPath, [path.join(import.meta.dirname, "fixtures", "lease-writer.ts")], {
               stdin: "ignore",
+              forceKillAfter: "5 seconds",
               env: {
                 HOME: home,
                 XDG_CONFIG_HOME: path.join(home, "config"),
@@ -84,10 +86,10 @@ it.live(
                 Stream.splitLines,
                 Stream.tap(() =>
                   index < 8
-                    ? storedLease(record, consumer).pipe(
+                    ? LeaseFile.storedLease(record, consumer).pipe(
                         Effect.provide(config),
-                        Effect.tap((token) => {
-                          expect(Option.isSome(token)).toBe(true)
+                        Effect.tap((maybeToken) => {
+                          expect(Option.isSome(maybeToken)).toBe(true)
 
                           return Effect.void
                         }),
@@ -101,7 +103,9 @@ it.live(
             { concurrency: "unbounded" },
           )
 
-          return { ...printed, exitCode: yield* handle.exitCode }
+          const exitCode = yield* handle.exitCode
+
+          return { ...printed, exitCode }
         }),
         { concurrency: "unbounded" },
       )
@@ -122,7 +126,8 @@ it.live(
         expect(kept.instanceId).toBe("instance")
         expect(kept.consumer).toEqual(consumer)
         expect(kept.leaseToken).toMatch(/^writer-[0-7]-[0-9]+$/)
-        expect((yield* fs.stat(file)).mode & 0o777).toBe(0o600)
+        const stat = yield* fs.stat(file)
+        expect(stat.mode & 0o777).toBe(0o600)
       }
     }),
   30_000,
@@ -152,20 +157,30 @@ it.live("retiring an old token preserves newer tokens and another consumer, and 
     const root = path.join(home, "efftui", "leases")
 
     yield* Effect.gen(function* () {
-      yield* storeLease(record, consumer, old)
-      yield* storeLease(record, beta, fresh)
-      const beforeNames = yield* fs.glob("**/*.json", { root })
-      const before = yield* Effect.forEach(beforeNames, (name) => fs.readFileString(path.join(root, name)))
+      yield* LeaseFile.storeLease(record, consumer, old)
+      yield* LeaseFile.storeLease(record, beta, fresh)
 
-      yield* storeLease(record, beta, fresh)
+      const beforeNames = yield* fs.glob("**/*.json", { root })
+
+      const before = yield* Effect.forEach(beforeNames, (name) => fs.readFileString(path.join(root, name)), {
+        concurrency: 1,
+      })
+
+      yield* LeaseFile.storeLease(record, beta, fresh)
       const afterNames = yield* fs.glob("**/*.json", { root })
-      const after = yield* Effect.forEach(afterNames, (name) => fs.readFileString(path.join(root, name)))
+
+      const after = yield* Effect.forEach(afterNames, (name) => fs.readFileString(path.join(root, name)), {
+        concurrency: 1,
+      })
+
       expect(after).toEqual(before)
 
-      yield* forgetLease(record, consumer, old)
-      yield* sweepLeases(record)
-      expect(yield* storedLease(record, beta)).toEqual(Option.some(fresh))
-      expect(yield* storedLease(record, consumer)).toEqual(Option.none())
+      yield* LeaseFile.forgetLease(record, consumer, old)
+      yield* LeaseFile.sweepLeases(record)
+      const maybeBetaLease = yield* LeaseFile.storedLease(record, beta)
+      expect(maybeBetaLease).toEqual(Option.some(fresh))
+      const maybeWriterLease = yield* LeaseFile.storedLease(record, consumer)
+      expect(maybeWriterLease).toEqual(Option.none())
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ XDG_STATE_HOME: home }))))
   }),
 )

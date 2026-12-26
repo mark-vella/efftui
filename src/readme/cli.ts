@@ -14,13 +14,12 @@ import { chromiumLayer } from "./Chromium.ts"
 import { Readme, readmeLayer } from "./Readme.ts"
 
 /** The README images of the checkout in the working directory, drawn with the Bun platform services. */
-export const layer = Layer.unwrap(
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-
-    return readmeLayer(path.resolve(".")).pipe(Layer.provide(chromiumLayer), Layer.provide(FetchHttpClient.layer))
-  }),
-).pipe(Layer.provideMerge(BunServices.layer))
+export const layer = Path.Path.useSync((path) => readmeLayer(path.resolve("."))).pipe(
+  Layer.unwrap,
+  Layer.provide(chromiumLayer),
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provideMerge(BunServices.layer),
+)
 
 const port = Flag.Int("port").pipe(
   Flag.withDescription("The app's DevTools server port; the debuggee's inspector takes the next one"),
@@ -38,7 +37,7 @@ const report = Effect.fn("Readme.report")(function* (files: ReadonlyArray<string
 
       yield* Console.log(`${path.relative(".", file)}  ${info.size} bytes`)
     }),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 })
 

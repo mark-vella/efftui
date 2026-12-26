@@ -7,13 +7,13 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 
 import { BunChildProcessSpawner, BunFileSystem, BunPath } from "@effect/platform-bun"
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import { DevToolsClients, ServerHost, serverStartedAtLaunch } from "@efftui/devtools/clients.ts"
+import * as DevToolsClients from "@efftui/devtools/clients.ts"
 import { ServerStatus } from "@efftui/devtools/domain.ts"
 
 const showcaseWhileListening = Layer.effectDiscard(
   Effect.gen(function* () {
-    const clients = yield* DevToolsClients
-    const host = yield* ServerHost
+    const clients = yield* DevToolsClients.DevToolsClients
+    const host = yield* DevToolsClients.ServerHost
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const path = yield* Path.Path
     const script = yield* path.fromFileUrl(new URL("showcase.ts", import.meta.url)).pipe(Effect.orDie)
@@ -27,6 +27,7 @@ const showcaseWhileListening = Layer.effectDiscard(
             stdin: "ignore",
             stdout: "ignore",
             stderr: "ignore",
+            forceKillAfter: "5 seconds",
           }),
         )
 
@@ -45,7 +46,7 @@ const showcaseWhileListening = Layer.effectDiscard(
     yield* clients.status.pipe(
       Stream.switchMap(
         ServerStatus.$match({
-          Listening: ({ port }) => Stream.fromEffect(runShowcase(port)),
+          Listening: (listening) => Stream.fromEffect(runShowcase(listening.port)),
           Stopped: () => Stream.empty,
           Starting: () => Stream.empty,
           Failed: () => Stream.empty,
@@ -64,4 +65,4 @@ const showcaseWhileListening = Layer.effectDiscard(
  * failure to start it or its exit is logged.
  */
 export const withShowcase = (app: AppLayer): AppLayer =>
-  Layer.mergeAll(showcaseWhileListening, serverStartedAtLaunch).pipe(Layer.provideMerge(app))
+  Layer.mergeAll(showcaseWhileListening, DevToolsClients.serverStartedAtLaunch).pipe(Layer.provideMerge(app))

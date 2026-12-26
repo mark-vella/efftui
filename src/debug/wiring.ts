@@ -32,5 +32,5 @@ export const syncDebugFacts = (registry: AtomRegistry.AtomRegistry) =>
       forwardValues(registry, debugFactsAtom, fibersPanel.send, factsChanged),
       forwardValues(registry, debugFactsAtom, breakpointsPanel.send, factsChanged),
     ],
-    { discard: true },
+    { concurrency: 1, discard: true },
   )

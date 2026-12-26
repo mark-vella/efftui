@@ -113,6 +113,6 @@ export const expandRemoteNode = createEffectLogic({
       authority.children({ lease: Option.none(), pauseGeneration: input.pauseGeneration, objectId: input.objectId }),
     ).pipe(
       asDebugProblem,
-      Effect.map((variables) => ({ key: input.key, nodes: variableNodes(input.key, variables) })),
+      Effect.map((variables) => ({ key: input.key, nodes: variableNodes(variables, input.key) })),
     ),
 })

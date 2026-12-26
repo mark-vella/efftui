@@ -3,7 +3,9 @@ import * as Effect from "effect/Effect"
 
 import { runFixture } from "../../testing/run-fixture.ts"
 
-class Greeter extends Context.Service<Greeter, { readonly greeting: string }>()("fixture/Greeter") {}
+class Greeter extends Context.Service<Greeter, { readonly greeting: string }>()(
+  "@markvella/efftui/debugger/fixtures/defect-program/Greeter",
+) {}
 
 const failingTask = Effect.die(new Error("fixture defect")).pipe(Effect.withSpan("fixture.defect"))
 

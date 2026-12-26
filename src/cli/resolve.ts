@@ -12,10 +12,8 @@ import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import { Api, Authorization } from "@efftui/server/Api.ts"
 import { Username } from "@efftui/server/auth.ts"
-import { ensureSession, liveSession, warnOnOtherVersion } from "@efftui/server/ensure.ts"
-import type { LiveSession } from "@efftui/server/ensure.ts"
-import { probeSession, readSessionRecord, SessionProbe } from "@efftui/server/record.ts"
-import type { SessionRecord } from "@efftui/server/record.ts"
+import * as Ensure from "@efftui/server/ensure.ts"
+import * as SessionRecord from "@efftui/server/record.ts"
 import { isWithin } from "@efftui/session/path.ts"
 
 import { NoSession, SessionNotAdopted } from "./errors.ts"
@@ -39,16 +37,15 @@ export const recordFile = Effect.fnUntraced(function* (port: number) {
   return path.join(directory, `${port}.json`)
 })
 
-export const apiClientFor = Effect.fnUntraced(function* (record: SessionRecord) {
-  return yield* HttpApiClient.make(Api, { baseUrl: record.apiUrl }).pipe(
+export const apiClientFor = (record: SessionRecord.SessionRecord) =>
+  HttpApiClient.make(Api, { baseUrl: record.apiUrl }).pipe(
     // The layer hands this record's password to the client middleware and holds no resource.
     Effect.provide(
-      HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-        next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password))),
+      HttpApiMiddleware.layerClient(Authorization, (call) =>
+        call.next(HttpClientRequest.basicAuth(call.request, Username, Redacted.value(record.password))),
       ),
     ),
   )
-})
 
 export type ApiClient = Effect.Success<ReturnType<typeof apiClientFor>>
 
@@ -56,36 +53,32 @@ export type ApiClient = Effect.Success<ReturnType<typeof apiClientFor>>
 export const targetPort = Effect.fnUntraced(function* (target: SessionTarget) {
   const { settings } = yield* SessionConfig
 
-  return Option.getOrElse(
-    Option.orElse(target.session, () => target.port),
-    () => settings.server.port,
+  return target.session.pipe(
+    Option.orElse(() => target.port),
+    Option.getOrElse(() => settings.server.port),
   )
 })
 
 const live = Effect.fnUntraced(function* (port: number) {
-  const record = yield* readSessionRecord(port).pipe(Effect.orElseSucceed(() => Option.none<SessionRecord>()))
+  const record = yield* SessionRecord.readSessionRecord(port).pipe(
+    Effect.tapError((error) => Effect.logDebug("The session record could not be read", error)),
+    Effect.orElseSucceed(() => Option.none<SessionRecord.SessionRecord>()),
+    Effect.flatMap((maybeRecord) => Effect.fromOption(maybeRecord, () => NoSession.make({ port, record: "Missing" }))),
+  )
 
-  if (Option.isNone(record)) {
-    return yield* NoSession.make({ port, record: "Missing" })
-  }
+  const probe = yield* SessionRecord.probeSession(record).pipe(
+    Effect.filterOrFail(SessionRecord.SessionProbe.$is("Answers"), () => NoSession.make({ port, record: "Stale" })),
+  )
 
-  const probe = yield* probeSession(record.value)
+  yield* Ensure.warnOnOtherVersion(probe.info)
 
-  if (!SessionProbe.$is("Answers")(probe)) {
-    return yield* NoSession.make({ port, record: "Stale" })
-  }
-
-  yield* warnOnOtherVersion(probe.info)
-
-  const found: LiveSession = { record: record.value, info: probe.info }
-
-  return found
+  return { record, info: probe.info } satisfies Ensure.LiveSession
 })
 
 export const checkSessionAccess = Effect.fnUntraced(function* (
   target: SessionTarget,
   access: Access,
-  record: SessionRecord,
+  record: SessionRecord.SessionRecord,
 ) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -94,7 +87,11 @@ export const checkSessionAccess = Effect.fnUntraced(function* (
 
   yield* Effect.annotateCurrentSpan({ "session.port": port, "session.access": access })
 
-  const cwd = yield* fs.realPath(".").pipe(Effect.orElseSucceed(() => path.resolve(".")))
+  const cwd = yield* fs.realPath(".").pipe(
+    Effect.tapError((error) => Effect.logDebug("The working directory could not be resolved", error)),
+    Effect.orElseSucceed(() => path.resolve(".")),
+  )
+
   const cwdMatch = isWithin(path, record.cwd, cwd)
 
   if (!cwdMatch && access === "write" && !adopted) {
@@ -110,7 +107,7 @@ export const checkSessionAccess = Effect.fnUntraced(function* (
   return { cwd, cwdMatch }
 })
 
-const resolving = <E, R>(find: (port: number) => Effect.Effect<LiveSession, E, R>) =>
+const resolving = <E, R>(find: (port: number) => Effect.Effect<Ensure.LiveSession, E, R>) =>
   Effect.fn("Cli.resolveSession")(function* (target: SessionTarget, access: Access) {
     const port = yield* targetPort(target)
     const { record } = yield* find(port)
@@ -130,16 +127,16 @@ export const findSession = resolving(live)
 
 /** `findSession`, except that with no live session on the port, one is started (`ensureSession`). */
 export const resolveSession = resolving((port) =>
-  live(port).pipe(Effect.catchTag("NoSession", () => ensureSession(port))),
+  live(port).pipe(Effect.catchTags({ NoSession: () => Ensure.ensureSession(port) })),
 )
 
 /** Starts a session on the port `target` addresses when none is live there. */
 export const ensureTarget = Effect.fn("Cli.ensureSession")(function* (target: SessionTarget) {
   const port = yield* targetPort(target)
-  const found = yield* liveSession(port)
+  const maybeFound = yield* Ensure.liveSession(port)
 
-  if (Option.isNone(found)) {
-    yield* ensureSession(port)
+  if (Option.isNone(maybeFound)) {
+    yield* Ensure.ensureSession(port)
   }
 })
 

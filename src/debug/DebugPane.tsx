@@ -1,4 +1,5 @@
 import * as Equal from "effect/Equal"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import type { ReactNode } from "react"
 
@@ -113,5 +114,9 @@ export const DebugPane = ({
   )
 }
 
-export const pausedTitle = (title: string, notice: PauseNotice) =>
-  isPaused(notice) ? `${title} · paused fiber` : title
+export const pausedTitle: {
+  (notice: PauseNotice): (title: string) => string
+  (title: string, notice: PauseNotice): string
+} = Function.dual(2, (title: string, notice: PauseNotice): string =>
+  isPaused(notice) ? `${title} · paused fiber` : title,
+)

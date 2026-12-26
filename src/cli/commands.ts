@@ -1,5 +1,6 @@
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as Argument from "effect/cli/Argument"
@@ -93,15 +94,14 @@ const clientsGroup = Command.make("clients").pipe(
   Command.withDescription("Print the connected DevTools clients (GET /api/clients)"),
 )
 
-const selectClient = Command.make("select", { id: Argument.Int("id") }, ({ id }) =>
-  Effect.flatMap(clientsGroup, (target) => withAgent((cli) => cli.selectClient(target, id))),
+const selectClient = Command.make("select", { id: Argument.Int("id") }, (args) =>
+  Effect.flatMap(clientsGroup, (target) => withAgent((cli) => cli.selectClient(target, args.id))),
 ).pipe(Command.withDescription("Make a client the active one (PUT /api/clients/active)"))
 
 const spans = Command.make(
   "spans",
   { ...sessionFlags, spanId: Argument.String("spanId").pipe(Argument.optional), limit, client },
-  ({ spanId, limit: spanLimit, client: clientId, ...target }) =>
-    withAgent((cli) => cli.spans(target, { spanId, limit: spanLimit, client: clientId })),
+  (flags) => withAgent((cli) => cli.spans(flags, { spanId: flags.spanId, limit: flags.limit, client: flags.client })),
 ).pipe(Command.withDescription("Print the newest root spans, or one span (GET /api/spans[/<spanId>])"))
 
 const metrics = Command.make(
@@ -118,8 +118,8 @@ const metrics = Command.make(
       Flag.optional,
     ),
   },
-  ({ refresh, client: clientId, history, ...target }) =>
-    withAgent((cli) => cli.metrics(target, { refresh, client: clientId, history })),
+  (flags) =>
+    withAgent((cli) => cli.metrics(flags, { refresh: flags.refresh, client: flags.client, history: flags.history })),
 ).pipe(Command.withDescription("Print the active client's metrics (GET /api/metrics); --client refreshes that client"))
 
 const polling = Command.make(
@@ -133,7 +133,8 @@ const polling = Command.make(
     pause: Flag.Boolean("pause").pipe(Flag.withDescription("Stop polling"), Flag.withDefault(false)),
     resume: Flag.Boolean("resume").pipe(Flag.withDescription("Poll again"), Flag.withDefault(false)),
   },
-  ({ interval, pause, resume, ...target }) => withAgent((cli) => cli.polling(target, { interval, pause, resume })),
+  (flags) =>
+    withAgent((cli) => cli.polling(flags, { interval: flags.interval, pause: flags.pause, resume: flags.resume })),
 ).pipe(Command.withDescription("Print metrics polling, or change it (PUT /api/metrics/polling)"))
 
 const exportSession = Command.make("export", sessionFlags, (target) =>
@@ -147,9 +148,9 @@ const debuggerGroup = Command.make("debugger").pipe(
 )
 
 const debuggerRead = (name: string, description: string, run: (implementation: Agent) => Agent["context"]) =>
-  Command.make(name, {}, () => Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => run(cli)(target)))).pipe(
-    Command.withDescription(description),
-  )
+  Command.make(name, {}, () =>
+    Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => Function.pipe(target, run(cli)))),
+  ).pipe(Command.withDescription(description))
 
 const debuggerState = debuggerRead(
   "state",
@@ -177,11 +178,8 @@ const reveal = debuggerRead(
   (cli) => cli.reveal,
 )
 
-const object = Command.make(
-  "object",
-  { objectId: Argument.String("id"), ...generationFlags },
-  ({ objectId, ...generations }) =>
-    Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.object(target, objectId, generations))),
+const object = Command.make("object", { objectId: Argument.String("id"), ...generationFlags }, (args) =>
+  Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.object(target, args.objectId, args))),
 ).pipe(Command.withDescription("Print the properties of a value from the pause (GET /api/debugger/objects/<id>)"))
 
 const attach = Command.make("attach", { url: Argument.String("url") }, (args) =>
@@ -200,19 +198,16 @@ const resume = Command.make("resume", generationFlags, (generations) =>
   Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.resume(target, generations))),
 ).pipe(Command.withDescription("Resume the debuggee (POST /api/debugger/resume)"))
 
-const interrupt = Command.make(
-  "interrupt",
-  { fiberId: Argument.Int("fiberId"), ...generationFlags },
-  ({ fiberId, ...generations }) =>
-    Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.interrupt(target, fiberId, generations))),
+const interrupt = Command.make("interrupt", { fiberId: Argument.Int("fiberId"), ...generationFlags }, (args) =>
+  Effect.flatMap(debuggerGroup, (target) => withAgent((cli) => cli.interrupt(target, args.fiberId, args))),
 ).pipe(Command.withDescription("Interrupt a fiber at the pause (POST /api/debugger/fibers/<id>/interrupt)"))
 
 const pauseOnDefects = Command.make(
   "pause-on-defects",
   { state: Argument.Literals("state", ["on", "off"]), ...generationFlags },
-  ({ state, ...generations }) =>
+  (args) =>
     Effect.flatMap(debuggerGroup, (target) =>
-      withAgent((cli) => cli.pauseOnDefects(target, state === "on", generations)),
+      withAgent((cli) => cli.pauseOnDefects(target, args.state === "on", args)),
     ),
 ).pipe(Command.withDescription("Pause when a fiber dies with a defect, or stop (PUT /api/debugger/pause-on-defects)"))
 

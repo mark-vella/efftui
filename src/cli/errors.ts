@@ -1,9 +1,10 @@
+import * as Array from "effect/Array"
 import * as Duration from "effect/Duration"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
 import { Port } from "@efftui/config/Port.ts"
-import { CommandBusy, LeaseHeld, LeaseNotHeld } from "@efftui/debugger/domain.ts"
+import * as DebuggerDomain from "@efftui/debugger/domain.ts"
 import { OriginForbidden, UnauthorizedError } from "@efftui/server/Api.ts"
 import { SessionRequestFailed } from "@efftui/session/error.ts"
 
@@ -51,7 +52,7 @@ export class UnexpectedResponse extends Schema.TaggedError<UnexpectedResponse, {
   "UnexpectedResponse",
   {
     port: Port,
-    status: Schema.OptionFromNullOr(Schema.Int),
+    status: Schema.Int.pipe(Schema.OptionFromNullOr),
   },
 ) {
   override get message() {
@@ -84,7 +85,7 @@ export class ConflictingFlags extends Schema.TaggedError<ConflictingFlags, { rea
   },
 ) {
   override get message() {
-    return `${this.flags.join(" and ")} cannot be used together`
+    return `${Array.join(this.flags, " and ")} cannot be used together`
   }
 }
 
@@ -124,9 +125,9 @@ export const LeaseReleaseOutcome = Schema.TaggedUnion({
       WriteOutcomeUnknown,
       UnauthorizedError,
       OriginForbidden,
-      LeaseHeld,
-      LeaseNotHeld,
-      CommandBusy,
+      DebuggerDomain.LeaseHeld,
+      DebuggerDomain.LeaseNotHeld,
+      DebuggerDomain.CommandBusy,
       SessionRequestFailed,
       LeaseFileFailed,
     ]),

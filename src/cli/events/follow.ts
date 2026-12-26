@@ -21,10 +21,8 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import { printingNothing } from "@efftui/cli/agent.ts"
 import { InvalidEventTopics } from "@efftui/cli/errors.ts"
 import type { NoSession } from "@efftui/cli/errors.ts"
-import { ensureTarget, findSession } from "@efftui/cli/resolve.ts"
-import type { SessionTarget } from "@efftui/cli/resolve.ts"
-import { Api, Authorization, EventTopics, SessionEvent } from "@efftui/server/Api.ts"
-import type { EventTopic, OriginForbidden, UnauthorizedError } from "@efftui/server/Api.ts"
+import * as Resolve from "@efftui/cli/resolve.ts"
+import * as Api from "@efftui/server/Api.ts"
 import { Username } from "@efftui/server/auth.ts"
 import type { SessionRecord } from "@efftui/server/record.ts"
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
@@ -54,7 +52,7 @@ export type Disconnect = Data.TaggedEnum<{
 export const Disconnect = Data.taggedEnum<Disconnect>()
 
 export type Followed = Data.TaggedEnum<{
-  Received: { readonly event: SessionEvent }
+  Received: { readonly event: Api.SessionEvent }
   Reconnecting: { readonly reason: Disconnect; readonly delay: Duration.Duration }
 }>
 
@@ -65,43 +63,47 @@ const describeDisconnect = Disconnect.$match({
   Ended: () => "the session ended the stream",
   ConnectTimedOut: () => "the session did not answer in time",
   Stalled: () => "no event data or heartbeat arrived in time",
-  NoSession: ({ port, record }) =>
-    record === "Missing"
-      ? `no session is registered on port ${port}`
-      : `the session registered on port ${port} no longer answers`,
-  Failed: ({ message }) => message,
+  NoSession: (noSession) =>
+    noSession.record === "Missing"
+      ? `no session is registered on port ${noSession.port}`
+      : `the session registered on port ${noSession.port} no longer answers`,
+  Failed: (failure) => failure.message,
 })
 
 const firstMessage = (cause: Cause.Cause<unknown>) =>
-  Option.match(Array.head(Cause.prettyErrors(cause)), {
-    onNone: () => "the connection failed",
-    onSome: ({ message }) => message,
-  })
+  cause.pipe(
+    Cause.prettyErrors,
+    Array.head,
+    Option.match({
+      onNone: () => "the connection failed",
+      onSome: (failure) => failure.message,
+    }),
+  )
 
 type ConnectionFailure =
   | HttpClientError.HttpClientError
-  | OriginForbidden
+  | Api.OriginForbidden
   | Schema.SchemaError
   | SessionRequestFailed
   | Sse.Retry
   | Sse.SseError
-  | UnauthorizedError
+  | Api.UnauthorizedError
 
 const failed = (error: ConnectionFailure) =>
   HttpClientError.isHttpClientError(error) &&
   Predicate.isTagged("DecodeError")(error.reason) &&
   Predicate.isTagged("Stalled")(error.reason.cause)
     ? Disconnect.Stalled()
-    : Disconnect.Failed({ message: firstMessage(Cause.fail(error)) })
+    : Disconnect.Failed({ message: error.pipe(Cause.fail, firstMessage) })
 
 const connection = Effect.fnUntraced(function* (
   session: SessionRecord,
-  topics: Option.Option<ReadonlyArray<EventTopic>>,
+  maybeTopics: Option.Option<ReadonlyArray<Api.EventTopic>>,
 ) {
   const timings = yield* FollowTimings
   const password = Redacted.value(session.password)
 
-  const client = yield* HttpApiClient.make(Api, {
+  const client = yield* HttpApiClient.make(Api.Api, {
     baseUrl: session.apiUrl,
     transformClient: HttpClient.transformResponse(
       Effect.map((response) => {
@@ -127,13 +129,13 @@ const connection = Effect.fnUntraced(function* (
   }).pipe(
     // The layer hands this record's password to the client middleware and holds no resource.
     Effect.provide(
-      HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-        next(HttpClientRequest.basicAuth(request, Username, password)),
+      HttpApiMiddleware.layerClient(Api.Authorization, (call) =>
+        call.next(HttpClientRequest.basicAuth(call.request, Username, password)),
       ),
     ),
   )
 
-  const query = Option.match(topics, { onNone: () => ({}), onSome: (wanted) => ({ topics: wanted }) })
+  const query = Option.match(maybeTopics, { onNone: () => ({}), onSome: (wanted) => ({ topics: wanted }) })
 
   const events = yield* client.events
     .subscribe({ headers: {}, query })
@@ -150,90 +152,90 @@ const connection = Effect.fnUntraced(function* (
  * When one ends or fails, a `Reconnecting` names why and the next connection follows after the reconnect delay, or at
  * once after `resync.required`. Only a missing session before the first event fails the stream.
  */
-export const followEvents = <R>(
-  session: Effect.Effect<SessionRecord, NoSession, R>,
-  topics: Option.Option<ReadonlyArray<EventTopic>>,
-) =>
-  Stream.unwrap(
-    Effect.gen(function* () {
-      const timings = yield* FollowTimings
-      const received = yield* Ref.make(false)
+export const followEvents = <R>(options: {
+  readonly session: Effect.Effect<SessionRecord, NoSession, R>
+  readonly topics: Option.Option<ReadonlyArray<Api.EventTopic>>
+}) =>
+  Effect.gen(function* () {
+    const timings = yield* FollowTimings
+    const received = yield* Ref.make(false)
 
-      const reconnecting = (reason: Disconnect) =>
-        Followed.Reconnecting({
-          reason,
-          delay: Disconnect.$is("ResyncRequired")(reason) ? Duration.zero : timings.reconnect,
-        })
+    const reconnecting = (reason: Disconnect) =>
+      Followed.Reconnecting({
+        reason,
+        delay: Disconnect.$is("ResyncRequired")(reason) ? Duration.zero : timings.reconnect,
+      })
 
-      const connected = (record: SessionRecord) =>
-        Stream.unwrap(
-          Ref.make<Disconnect>(Disconnect.Ended()).pipe(
-            Effect.map((ending) =>
-              Stream.unwrap(connection(record, topics)).pipe(
-                Stream.tap((event) =>
-                  Ref.set(received, true).pipe(
-                    Effect.andThen(
-                      event.type === "resync.required" ? Ref.set(ending, Disconnect.ResyncRequired()) : Effect.void,
-                    ),
-                  ),
-                ),
-                Stream.map((event) => Followed.Received({ event })),
-                Stream.concat(Stream.fromEffect(Ref.get(ending).pipe(Effect.map(reconnecting)))),
-                Stream.catch((error) => Stream.succeed(reconnecting(error))),
-                Stream.catchDefect((defect) =>
-                  Stream.succeed(reconnecting(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) }))),
+    const connected = (record: SessionRecord) =>
+      Ref.make<Disconnect>(Disconnect.Ended()).pipe(
+        Effect.map((ending) =>
+          connection(record, options.topics).pipe(
+            Stream.unwrap,
+            Stream.tap((event) =>
+              Ref.set(received, true).pipe(
+                Effect.andThen(
+                  event.type === "resync.required" ? Ref.set(ending, Disconnect.ResyncRequired()) : Effect.void,
                 ),
               ),
+            ),
+            Stream.map((event) => Followed.Received({ event })),
+            Stream.concat(ending.pipe(Ref.get, Effect.map(reconnecting), Stream.fromEffect)),
+            Stream.catch((error) => Stream.succeed(reconnecting(error))),
+            Stream.catchDefect((defect) =>
+              Stream.succeed(reconnecting(Disconnect.Failed({ message: firstMessage(Cause.die(defect)) }))),
             ),
           ),
-        )
-
-      const attempt = session.pipe(
-        Effect.matchEffect({
-          onFailure: (noSession) =>
-            Ref.get(received).pipe(
-              Effect.flatMap((wasConnected) =>
-                wasConnected
-                  ? Effect.succeed(
-                      Stream.succeed(
-                        reconnecting(Disconnect.NoSession({ port: noSession.port, record: noSession.record })),
-                      ),
-                    )
-                  : Effect.fail(noSession),
-              ),
-            ),
-          onSuccess: (record) => Effect.succeed(connected(record)),
-        }),
+        ),
         Stream.unwrap,
       )
 
-      return attempt.pipe(
-        Stream.flatMap((followed) =>
-          Followed.$match(followed, {
-            Received: () => Stream.succeed(followed),
-            Reconnecting: ({ delay }) =>
-              Stream.succeed(followed).pipe(Stream.concat(Stream.fromEffectDrain(Effect.sleep(delay)))),
-          }),
-        ),
-        Stream.forever,
-      )
-    }),
-  )
+    const attempt = options.session.pipe(
+      Effect.matchEffect({
+        onFailure: (noSession) =>
+          Ref.get(received).pipe(
+            Effect.flatMap((wasConnected) =>
+              wasConnected
+                ? Effect.succeed(
+                    Stream.succeed(
+                      reconnecting(Disconnect.NoSession({ port: noSession.port, record: noSession.record })),
+                    ),
+                  )
+                : Effect.fail(noSession),
+            ),
+          ),
+        onSuccess: (record) => Effect.succeed(connected(record)),
+      }),
+      Stream.unwrap,
+    )
 
-const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(SessionEvent)))
+    return attempt.pipe(
+      Stream.flatMap((followed) =>
+        Followed.$match(followed, {
+          Received: () => Stream.succeed(followed),
+          Reconnecting: (retry) =>
+            Stream.succeed(followed).pipe(Stream.concat(retry.delay.pipe(Effect.sleep, Stream.fromEffectDrain))),
+        }),
+      ),
+      Stream.forever,
+    )
+  }).pipe(Stream.unwrap)
+
+const encodeEvent = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(Api.SessionEvent)))
 
 /** The record of the session `target` addresses, resolved for a read again on every call. */
-export const followedSession = (target: SessionTarget) =>
-  findSession(target, "read").pipe(
-    Effect.map(({ record }) => record),
-    Effect.catchTag("SessionNotAdopted", (refused) => Effect.die(refused)),
+export const followedSession = (target: Resolve.SessionTarget) =>
+  Resolve.findSession(target, "read").pipe(
+    Effect.map((session) => session.record),
+    Effect.catchTags({ SessionNotAdopted: (refused) => Effect.die(refused) }),
   )
 
+const decodeTopics = Schema.decodeOption(Api.EventTopics)
+
 const printFollowed = Followed.$match({
-  Received: ({ event }) => encodeEvent(event).pipe(Effect.orDie, Effect.flatMap(Console.log)),
-  Reconnecting: ({ reason, delay }) =>
+  Received: (received) => encodeEvent(received.event).pipe(Effect.orDie, Effect.flatMap(Console.log)),
+  Reconnecting: (reconnecting) =>
     Console.error(
-      `efftui events: ${describeDisconnect(reason)}; reconnecting ${Duration.isZero(delay) ? "now" : `in ${Duration.format(delay)}`}. Press Ctrl+C to stop following events`,
+      `efftui events: ${describeDisconnect(reconnecting.reason)}; reconnecting ${Duration.isZero(reconnecting.delay) ? "now" : `in ${Duration.format(reconnecting.delay)}`}. Press Ctrl+C to stop following events`,
     ),
 })
 
@@ -242,16 +244,16 @@ const printFollowed = Followed.$match({
  * stdout, limited to the comma-separated `topics` when given, and a line on stderr for every reconnect. A typed
  * failure prints as every agent command's does.
  */
-export const printEvents = Effect.fn("Cli.events")(function* (target: SessionTarget, topics: Option.Option<string>) {
-  const wanted = yield* Option.match(topics, {
+export const printEvents = Effect.fn("Cli.events")(function* (
+  target: Resolve.SessionTarget,
+  maybeTopics: Option.Option<string>,
+) {
+  const maybeWanted = yield* Option.match(maybeTopics, {
     onNone: () => Effect.succeedNone,
     onSome: (list) =>
-      Schema.decodeEffect(EventTopics)(list).pipe(
-        Effect.mapError(() => InvalidEventTopics.make({ topics: list })),
-        Effect.asSome,
-      ),
+      Effect.fromOption(decodeTopics(list), () => InvalidEventTopics.make({ topics: list })).pipe(Effect.asSome),
   })
 
-  yield* ensureTarget(target)
-  yield* followEvents(followedSession(target), wanted).pipe(Stream.runForEach(printFollowed))
+  yield* Resolve.ensureTarget(target)
+  yield* followEvents({ session: followedSession(target), topics: maybeWanted }).pipe(Stream.runForEach(printFollowed))
 }, printingNothing)

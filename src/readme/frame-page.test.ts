@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test"
+import * as Array from "effect/Array"
 
 import { RGBA, TextAttributes } from "@opentui/core"
 import type { CapturedFrame } from "@opentui/core"
 
-import { concatList, frameBackground, framePage, frameText } from "./frame-page.ts"
+import * as FramePage from "./frame-page.ts"
 
 const ink = RGBA.fromHex("#cdd6f4")
 
@@ -28,7 +29,7 @@ const frame: CapturedFrame = {
 
 describe("framePage", () => {
   test("draws each span in its colours and attributes, at its width in cells", () => {
-    const page = framePage(frame)
+    const page = FramePage.framePage(frame)
 
     expect(page).toContain(
       '<div class="row"><span style="color:#cdd6f4;background:#1e1e2e;width:3ch;font-weight:700">a&lt;b</span>' +
@@ -40,32 +41,35 @@ describe("framePage", () => {
   })
 
   test("pads the frame in the colour behind its top-left cell", () => {
-    expect(frameBackground(frame)).toBe("#1e1e2e")
-    expect(framePage(frame)).toContain(".frame{display:inline-block;padding:16px 18px;background:#1e1e2e}")
+    expect(FramePage.frameBackground(frame)).toBe("#1e1e2e")
+    expect(FramePage.framePage(frame)).toContain(".frame{display:inline-block;padding:16px 18px;background:#1e1e2e}")
   })
 })
 
 describe("frameText", () => {
   test("joins the spans of each row", () => {
-    expect(frameText(frame)).toBe("a<b&c\ndim   ")
+    expect(FramePage.frameText(frame)).toBe("a<b&c\ndim   ")
   })
 })
 
 describe("concatList", () => {
   test("lists each frame for its duration, then the last frame again so its duration is kept", () => {
-    const list = concatList([
+    const list = FramePage.concatList([
       { png: "/work/frame-0000.png", millis: 200 },
       { png: "/work/frame-0001.png", millis: 90 },
     ])
 
     expect(list).toBe(
-      [
-        "file '/work/frame-0000.png'",
-        "duration 0.2",
-        "file '/work/frame-0001.png'",
-        "duration 0.09",
-        "file '/work/frame-0001.png'",
-      ].join("\n"),
+      Array.join(
+        [
+          "file '/work/frame-0000.png'",
+          "duration 0.2",
+          "file '/work/frame-0001.png'",
+          "duration 0.09",
+          "file '/work/frame-0001.png'",
+        ],
+        "\n",
+      ),
     )
   })
 })

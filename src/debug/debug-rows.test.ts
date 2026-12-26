@@ -7,10 +7,17 @@ import { cellWidth } from "@efftui/ui/display-text.ts"
 import { fittedForm, noticeForms } from "./SessionNotice.tsx"
 import { labelCells, labelColumn } from "./TreeRows.tsx"
 import { PauseNotice } from "./pause.ts"
-import { leaf, nested, node } from "./tree.ts"
+import * as DebugTree from "./tree.ts"
 
 const rowAt = (depth: number, label: string, expandable: boolean) => ({
-  node: node(`row/${depth}`, label, "detail", expandable ? nested([node("child", "child", "")]) : leaf),
+  node: DebugTree.node({
+    key: `row/${depth}`,
+    label,
+    detail: "detail",
+    children: expandable
+      ? DebugTree.nested([DebugTree.node({ key: "child", label: "child", detail: "" })])
+      : DebugTree.leaf,
+  }),
   depth,
   expandable,
   expanded: false,
@@ -20,19 +27,19 @@ const labels = ["a", "effect/References/CurrentStackFrame", "数据库查询😀
 
 describe("a debug tree row's label column", () => {
   test("is exactly the label cells wide at every depth, width and label, and keeps at least 8 cells of label", () => {
-    const misfits = Array.flatMap([40, 78, 99, 160], (columns) =>
+    const columnsShown = Array.flatMap([40, 78, 99, 160], (columns) =>
       Array.flatMap(Array.range(0, 30), (depth) =>
-        Array.flatMap(labels, (label) => {
+        Array.map(labels, (label) => {
           const cells = labelCells(columns)
           const shown = labelColumn(rowAt(depth, label, depth % 2 === 0), cells)
           const lead = shown.length - shown.trimStart().length
 
-          return cellWidth(shown) === cells && cells - lead >= 10 ? [] : [`${columns} ${depth} ${label}: ${shown}`]
+          return { columns, depth, label, shown, fits: cellWidth(shown) === cells && cells - lead >= 10 }
         }),
       ),
     )
 
-    expect(misfits).toEqual([])
+    expect(Array.filter(columnsShown, (column) => !column.fits)).toEqual([])
   })
 
   test("indents two cells a level, marks expandable rows, and names the depth once indenting would crowd the label", () => {
@@ -75,21 +82,17 @@ const notices = [
   PauseNotice.cases.Failed.make({ problem: Option.some(longReason), remedy: "FreeDebuggee" }),
 ]
 
-const cellsOf = ({ text, hint }: ReturnType<typeof fittedForm>) =>
-  cellWidth(text) +
-  Option.match(hint, { onNone: () => 0, onSome: (key) => cellWidth(`${key.before}${key.keys}${key.after}`) })
+const cellsOf = (form: ReturnType<typeof fittedForm>) =>
+  cellWidth(form.text) +
+  Option.match(form.hint, { onNone: () => 0, onSome: (key) => cellWidth(`${key.before}${key.keys}${key.after}`) })
 
 describe("the debug notice row", () => {
   test("always fits from 30 columns, so a cut never splits a location, a reason or a key", () => {
-    const overflowing = Array.flatMap(Array.range(30, 160), (columns) =>
-      Array.flatMap(notices, (notice) => {
-        const chosen = fittedForm(noticeForms(notice, keys), columns)
-
-        return cellsOf(chosen) <= columns ? [] : [`${columns} ${chosen.text}`]
-      }),
+    const chosen = Array.flatMap(Array.range(30, 160), (columns) =>
+      Array.map(notices, (notice) => ({ columns, form: fittedForm(noticeForms(notice, keys), columns) })),
     )
 
-    expect(overflowing).toEqual([])
+    expect(Array.filter(chosen, (shown) => cellsOf(shown.form) > shown.columns)).toEqual([])
   })
 
   test("drops the transpiled note before the resume key, and the key before the reason", () => {

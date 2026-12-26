@@ -8,30 +8,32 @@ import { Consumer, consumerLabel } from "@efftui/session/consumer.ts"
 
 export { Consumer, consumerLabel } from "@efftui/session/consumer.ts"
 
-export const Dialect = Schema.Literals(["Cdp", "WebKit"])
-
 export type Dialect = typeof Dialect.Type
 
-export const LeaseToken = Schema.NonEmptyString.pipe(Schema.brand("LeaseToken"))
+export const Dialect = Schema.Literals(["Cdp", "WebKit"])
 
 export type LeaseToken = typeof LeaseToken.Type
 
-export const AttachmentGeneration = Schema.Int.pipe(Schema.brand("AttachmentGeneration"))
+export const LeaseToken = Schema.NonEmptyString.pipe(Schema.brand("LeaseToken"))
 
 export type AttachmentGeneration = typeof AttachmentGeneration.Type
 
-export const PauseGeneration = Schema.Int.pipe(Schema.brand("PauseGeneration"))
+export const AttachmentGeneration = Schema.Int.pipe(Schema.brand("AttachmentGeneration"))
 
 export type PauseGeneration = typeof PauseGeneration.Type
 
-export const LeaseGeneration = Schema.Int.pipe(Schema.brand("LeaseGeneration"))
+export const PauseGeneration = Schema.Int.pipe(Schema.brand("PauseGeneration"))
 
 export type LeaseGeneration = typeof LeaseGeneration.Type
+
+export const LeaseGeneration = Schema.Int.pipe(Schema.brand("LeaseGeneration"))
+
+export type AuthorityId = typeof AuthorityId.Type
 
 /** Names one debugger authority, so its generations are not mistaken for another session's. Public, not a secret. */
 export const AuthorityId = Schema.NonEmptyString.pipe(Schema.brand("AuthorityId"))
 
-export type AuthorityId = typeof AuthorityId.Type
+export type DetachReason = typeof DetachReason.Type
 
 export const DetachReason = Schema.TaggedUnion({
   DebuggeeExited: {},
@@ -42,25 +44,26 @@ export const DetachReason = Schema.TaggedUnion({
   SessionClosed: {},
 })
 
-export type DetachReason = typeof DetachReason.Type
-
 export const describeDetachReason = DetachReason.match({
   DebuggeeExited: () => "the debuggee exited",
   HolderReleased: () => "its holder released it",
-  HolderIdle: ({ idleTimeout }) => `its holder sent nothing for ${Duration.format(idleTimeout)}`,
-  HolderDisconnected: ({ grace }) => `its holder's event stream stayed closed for ${Duration.format(grace)}`,
+  HolderIdle: (holderIdle) => `its holder sent nothing for ${Duration.format(holderIdle.idleTimeout)}`,
+  HolderDisconnected: (holderDisconnected) =>
+    `its holder's event stream stayed closed for ${Duration.format(holderDisconnected.grace)}`,
   AgentControlRevoked: () => "agent control was turned off",
   SessionClosed: () => "the session closed",
 })
 
-export const LeaseEnd = Schema.Struct({ holder: Consumer, reason: DetachReason, at: Schema.DateTimeUtc })
-
 export type LeaseEnd = typeof LeaseEnd.Type
+
+export const LeaseEnd = Schema.Struct({ holder: Consumer, reason: DetachReason, at: Schema.DateTimeUtc })
 
 const endedBecause = Option.match({
   onNone: () => "",
-  onSome: ({ reason }: LeaseEnd) => `: the lease ended because ${describeDetachReason(reason)}`,
+  onSome: (leaseEnd: LeaseEnd) => `: the lease ended because ${describeDetachReason(leaseEnd.reason)}`,
 })
+
+export type DebuggerState = typeof DebuggerState.Type
 
 export const DebuggerState = Schema.TaggedUnion({
   Detached: {},
@@ -71,13 +74,13 @@ export const DebuggerState = Schema.TaggedUnion({
     dialect: Dialect,
     pauseOnDefects: Schema.Boolean,
     reason: Schema.String,
-    location: Schema.OptionFromNullOr(SourceLocation),
+    location: SourceLocation.pipe(Schema.OptionFromNullOr),
   },
 })
 
-export type DebuggerState = typeof DebuggerState.Type
-
 export const Controller = Schema.Struct({ consumer: Consumer, lastSeen: Schema.DateTimeUtc })
+
+export type DebuggerStatus = typeof DebuggerStatus.Type
 
 /**
  * `attachmentGeneration`, `pauseGeneration` and `leaseGeneration` are those of the latest attach, pause and lease, 0
@@ -89,14 +92,14 @@ export const DebuggerStatus = Schema.Struct({
   state: DebuggerState,
   attachmentGeneration: AttachmentGeneration,
   pauseGeneration: PauseGeneration,
-  leaseGeneration: Schema.OptionFromOptionalKey(LeaseGeneration),
-  authorityId: Schema.OptionFromOptionalKey(AuthorityId),
-  controller: Schema.OptionFromNullOr(Controller),
+  leaseGeneration: LeaseGeneration.pipe(Schema.OptionFromOptionalKey),
+  authorityId: AuthorityId.pipe(Schema.OptionFromOptionalKey),
+  controller: Controller.pipe(Schema.OptionFromNullOr),
   agentControl: Schema.Boolean,
-  agentControlSetBy: Schema.OptionFromOptionalKey(Consumer),
+  agentControlSetBy: Consumer.pipe(Schema.OptionFromOptionalKey),
 })
 
-export type DebuggerStatus = typeof DebuggerStatus.Type
+export type DebuggerChange = typeof DebuggerChange.Type
 
 export const DebuggerChange = Schema.TaggedUnion({
   Started: {},
@@ -112,14 +115,12 @@ export const DebuggerChange = Schema.TaggedUnion({
   AgentControlSet: { by: Consumer, enabled: Schema.Boolean },
 })
 
-export type DebuggerChange = typeof DebuggerChange.Type
+export type DebuggerUpdate = typeof DebuggerUpdate.Type
 
 export const DebuggerUpdate = Schema.Struct({ status: DebuggerStatus, change: DebuggerChange })
 
-export type DebuggerUpdate = typeof DebuggerUpdate.Type
-
 export class NotAttached extends Schema.TaggedError<NotAttached, { readonly brand: unique symbol }>()("NotAttached", {
-  lease: Schema.OptionFromNullOr(LeaseEnd),
+  lease: LeaseEnd.pipe(Schema.OptionFromNullOr),
 }) {
   override get message() {
     return `no debug session is attached${endedBecause(this.lease)}`
@@ -135,7 +136,7 @@ export class NotPaused extends Schema.TaggedError<NotPaused, { readonly brand: u
 export class LeaseHeld extends Schema.TaggedError<LeaseHeld, { readonly brand: unique symbol }>()("LeaseHeld", {
   holder: Consumer,
   lastSeen: Schema.DateTimeUtc,
-  lease: Schema.OptionFromNullOr(LeaseEnd),
+  lease: LeaseEnd.pipe(Schema.OptionFromNullOr),
 }) {
   override get message() {
     return `${consumerLabel(this.holder)} holds the debugger (last seen ${DateTime.formatIso(this.lastSeen)})${endedBecause(this.lease)}`
@@ -145,7 +146,7 @@ export class LeaseHeld extends Schema.TaggedError<LeaseHeld, { readonly brand: u
 export class LeaseNotHeld extends Schema.TaggedError<LeaseNotHeld, { readonly brand: unique symbol }>()(
   "LeaseNotHeld",
   {
-    lease: Schema.OptionFromNullOr(LeaseEnd),
+    lease: LeaseEnd.pipe(Schema.OptionFromNullOr),
   },
 ) {
   override get message() {
@@ -181,9 +182,9 @@ export class CommandBusy extends Schema.TaggedError<CommandBusy, { readonly bran
   }
 }
 
-export const DebuggerCommand = Schema.Literals(["pause", "resume", "interrupt", "setPauseOnDefects"])
-
 export type DebuggerCommand = typeof DebuggerCommand.Type
+
+export const DebuggerCommand = Schema.Literals(["pause", "resume", "interrupt", "setPauseOnDefects"])
 
 export class OutcomeUnknown extends Schema.TaggedError<OutcomeUnknown, { readonly brand: unique symbol }>()(
   "OutcomeUnknown",

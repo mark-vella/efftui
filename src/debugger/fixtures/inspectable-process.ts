@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
@@ -9,6 +10,10 @@ import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 export type InspectorRuntime = "node" | "bun"
 
 export const debuggeeTestTimeout = 10_000
+
+/** The key of the `Greeter` service that `fixture` provides, which the debuggee lists its context by. */
+export const greeterKeyIn = (fixture: "pausing-program" | "defect-program") =>
+  `@markvella/efftui/debugger/fixtures/${fixture}/Greeter`
 
 const inspectFlags: Record<InspectorRuntime, ReadonlyArray<string>> = {
   node: ["node", "--inspect=127.0.0.1:0"],
@@ -49,7 +54,7 @@ export const spawnInspectable = Effect.fnUntraced(function* (runtime: InspectorR
     Effect.orDie,
   )
 
-  const url = yield* Schema.decodeEffect(InspectorUrl)(announced).pipe(Effect.orDie)
+  const url = yield* Function.pipe(announced, Schema.decodeEffect(InspectorUrl), Effect.orDie)
 
   return { url, terminate: terminate(child) }
 })

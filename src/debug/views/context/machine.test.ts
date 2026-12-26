@@ -99,8 +99,10 @@ for (const { where, through } of debugLayers) {
             rows: shown,
             keys: 9,
           })
-          expect(yield* copiedAfter(actor, 0)).toEqual(Option.some({ name: "\ud800", text: "high" }))
-          expect(yield* copiedAfter(actor, 7)).toEqual(Option.some({ name: "a", text: "second a" }))
+          const high = yield* copiedAfter(actor, 0)
+          expect(high).toEqual(Option.some({ name: "\ud800", text: "high" }))
+          const second = yield* copiedAfter(actor, 7)
+          expect(second).toEqual(Option.some({ name: "a", text: "second a" }))
         }).pipe(Effect.provide(pausedOn({ ...checkoutSession, context: Effect.succeed(hostile) }))),
       )
 
@@ -123,8 +125,10 @@ for (const { where, through } of debugLayers) {
             keys: 11,
             problem: Option.none(),
           })
-          expect(yield* copiedAfter(actor, 1)).toEqual(Option.some({ name: "\ud800", text: "high" }))
-          expect(yield* copiedAfter(actor, 6)).toEqual(Option.some({ name: "a", text: "first a" }))
+          const high = yield* copiedAfter(actor, 1)
+          expect(high).toEqual(Option.some({ name: "\ud800", text: "high" }))
+          const first = yield* copiedAfter(actor, 6)
+          expect(first).toEqual(Option.some({ name: "a", text: "first a" }))
         }).pipe(
           Effect.provide(
             pausedOn({

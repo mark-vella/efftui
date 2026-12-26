@@ -29,11 +29,10 @@ type Launch = Data.TaggedEnum<{
 
 const Launch = Data.taggedEnum<Launch>()
 
-const wordsOf = (command: string) => Array.filter(String.split(String.trim(command), /\s+/), String.isNonEmpty)
+const wordsOf = Function.flow(String.trim, String.split(/\s+/), Array.filter(String.isNonEmpty))
 
-const filledIn = (location: SourceLocation) => (word: string) =>
-  Function.pipe(
-    word,
+const filledIn = (location: SourceLocation) =>
+  Function.flow(
     String.replaceAll("{file}", location.path),
     String.replaceAll("{line}", `${location.line}`),
     String.replaceAll("{column}", `${location.column}`),
@@ -59,13 +58,13 @@ const detached =
   (editor, location) =>
     Launch.Detached({ command: Array.appendAll(editor, editorArguments(location)) })
 
-const atLine: EditorArguments = ({ path, line }) => [`+${line}`, path]
+const atLine: EditorArguments = (at) => [`+${at.line}`, at.path]
 
 const goingTo: EditorArguments = (location) => ["-g", locationLabel(location)]
 
 const atPosition: EditorArguments = (location) => [locationLabel(location)]
 
-const fileOnly: EditorArguments = ({ path }) => [path]
+const fileOnly: EditorArguments = (at) => [at.path]
 
 const knownEditors: Record.ReadonlyRecord<string, EditorLaunch> = {
   vi: inTerminal(atLine),
@@ -89,7 +88,7 @@ const knownEditors: Record.ReadonlyRecord<string, EditorLaunch> = {
 
 const unknownEditor = inTerminal(fileOnly)
 
-const programName = (editor: Command) => Array.lastNonEmpty(String.split(Array.headNonEmpty(editor), "/"))
+const programName = Function.flow(Array.headNonEmpty<string>, String.split("/"), Array.lastNonEmpty)
 
 const environmentLaunch = (location: SourceLocation) => (editor: Command) =>
   Option.getOrElse(Record.get(knownEditors, programName(editor)), () => unknownEditor)(editor, location)
@@ -116,7 +115,7 @@ export class Editor extends Context.Service<
   {
     readonly open: (location: SourceLocation) => Effect.Effect<string, NoEditor | EditorFailed>
   }
->()("efftui/editor/Editor") {}
+>()("@markvella/efftui/editor/Editor") {}
 
 export const editorLayer = Layer.effect(
   Editor,
@@ -126,16 +125,16 @@ export const editorLayer = Layer.effect(
     const { settings } = yield* AppConfig
 
     const launchFor = Effect.fnUntraced(function* (location: SourceLocation) {
-      const visual = yield* editorVariable("VISUAL")
-      const editor = yield* editorVariable("EDITOR")
+      const maybeVisual = yield* editorVariable("VISUAL")
+      const maybeEditor = yield* editorVariable("EDITOR")
 
-      const environmentEditor = Option.orElse(visual, () => editor)
-      const configured = Option.flatMap(settings.editor, (template) => configuredLaunch(template, location))
-      const fromEnvironment = Option.map(environmentEditor, environmentLaunch(location))
+      const maybeEnvironmentEditor = Option.orElse(maybeVisual, () => maybeEditor)
+      const maybeConfigured = Option.flatMap(settings.editor, (template) => configuredLaunch(template, location))
+      const maybeFromEnvironment = Option.map(maybeEnvironmentEditor, environmentLaunch(location))
 
-      return yield* Effect.fromOption(Option.orElse(configured, () => fromEnvironment)).pipe(
-        Effect.mapError(() => NoEditor.make({})),
-      )
+      const maybeChosen = Option.orElse(maybeConfigured, () => maybeFromEnvironment)
+
+      return yield* Effect.fromOption(maybeChosen, () => NoEditor.make({}))
     })
 
     const startDetached = Effect.fnUntraced(
@@ -143,7 +142,13 @@ export const editorLayer = Layer.effect(
         const [program, ...args] = command
 
         const handle = yield* spawner.spawn(
-          ChildProcess.make(program, args, { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
+          ChildProcess.make(program, args, {
+            detached: true,
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+            forceKillAfter: "5 seconds",
+          }),
         )
 
         yield* Effect.asVoid(handle.unref)
@@ -163,6 +168,8 @@ export const editorLayer = Layer.effect(
               stdin: "inherit",
               stdout: "inherit",
               stderr: "inherit",
+              // The user may have unsaved edits in it, so a slow editor is waited for and never killed.
+              forceKillAfter: "Infinity",
             }),
           ),
         )
@@ -181,8 +188,8 @@ export const editorLayer = Layer.effect(
       const launch = yield* launchFor(location)
 
       yield* Launch.$match(launch, {
-        Detached: ({ command }) => startDetached(command),
-        InTerminal: ({ command }) => runInTerminal(command),
+        Detached: (external) => startDetached(external.command),
+        InTerminal: (external) => runInTerminal(external.command),
       })
 
       return Array.headNonEmpty(launch.command)

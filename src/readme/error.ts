@@ -5,11 +5,23 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed, { readonly 
   {
     command: Schema.String,
     detail: Schema.String,
-    cause: Schema.optional(Schema.Defect()),
+    cause: Schema.Defect().pipe(Schema.optional),
   },
 ) {
   override get message() {
     return `${this.command} failed: ${this.detail}`
+  }
+}
+
+export class FilesFailed extends Schema.TaggedError<FilesFailed, { readonly brand: unique symbol }>()(
+  "Readme.FilesFailed",
+  {
+    detail: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message() {
+    return `The README's image files could not be read or written: ${this.detail}`
   }
 }
 

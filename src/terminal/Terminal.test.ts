@@ -21,6 +21,7 @@ it.live(
         ChildProcess.make(process.execPath, [path.resolve(import.meta.dirname, "../testing/hand-over-program.ts")], {
           detached: true,
           stdin: "ignore",
+          forceKillAfter: "5 seconds",
         }),
       )
 

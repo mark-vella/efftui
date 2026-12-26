@@ -1,4 +1,6 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
+import * as String from "effect/String"
 
 const glyphs = {
   e: [".....", ".....", ".###.", "#...#", "#####", "#....", ".####"],
@@ -49,7 +51,12 @@ const titleWidth = (Array.lastNonEmpty(advances) - 1) * cell
 
 const cells = Array.flatMap(Array.zip(letters, advances), ([glyph, advance]) =>
   Array.flatMap(glyph, (row: string, y) =>
-    Array.flatMap(Array.fromIterable(row), (pixel, x) => (pixel === "#" ? [[advance + x, y] as const] : [])),
+    Function.pipe(
+      Array.fromIterable(row),
+      Array.map((pixel, x) => ({ pixel, at: [advance + x, y] as const })),
+      Array.filter((placed) => placed.pixel === "#"),
+      Array.map((placed) => placed.at),
+    ),
   ),
 )
 
@@ -75,17 +82,21 @@ const gapStart = titleX - gap
 
 const gapEnd = titleX + titleWidth + gap
 
-const frame = [
-  `M${gapEnd} ${borderY}H${right - r}Q${right} ${borderY} ${right} ${borderY + r}`,
-  `V${bottom - r}Q${right} ${bottom} ${right - r} ${bottom}`,
-  `H${left + r}Q${left} ${bottom} ${left} ${bottom - r}`,
-  `V${borderY + r}Q${left} ${borderY} ${left + r} ${borderY}H${gapStart}`,
-].join("")
+const frame = Array.join(
+  [
+    `M${gapEnd} ${borderY}H${right - r}Q${right} ${borderY} ${right} ${borderY + r}`,
+    `V${bottom - r}Q${right} ${bottom} ${right - r} ${bottom}`,
+    `H${left + r}Q${left} ${bottom} ${left} ${bottom - r}`,
+    `V${borderY + r}Q${left} ${borderY} ${left + r} ${borderY}H${gapStart}`,
+  ],
+  "",
+)
 
-const title = Array.map(
+const title = Function.pipe(
   cells,
-  ([x, y]) => `<rect x="${titleX + x * cell}" y="${titleY + y * cell}" width="${cell}" height="${cell}"/>`,
-).join("")
+  Array.map(([x, y]) => `<rect x="${titleX + x * cell}" y="${titleY + y * cell}" width="${cell}" height="${cell}"/>`),
+  Array.join(""),
+)
 
 const barLeft = 24
 
@@ -94,23 +105,29 @@ const barRight = width - 24
 const rowHeight = 14
 
 const rows = (palette: WordmarkPalette) =>
-  Array.map(spans, ([indent, start, length, colour], i) => {
-    const x0 = barLeft + indent * 10
-    const span = barRight - x0
-    const x = x0 + start * span
-    const y = titleY + 7 * cell + 14 + i * rowHeight
+  Function.pipe(
+    spans,
+    Array.map(([indent, start, length, colour], i) => {
+      const x0 = barLeft + indent * 10
+      const span = barRight - x0
+      const x = x0 + start * span
+      const y = titleY + 7 * cell + 14 + i * rowHeight
 
-    return `<rect x="${x.toFixed(1)}" y="${y}" width="${(length * span).toFixed(1)}" height="8" rx="2" fill="${palette[colour]}"/>`
-  }).join("")
+      return `<rect x="${x.toFixed(1)}" y="${y}" width="${(length * span).toFixed(1)}" height="8" rx="2" fill="${palette[colour]}"/>`
+    }),
+    Array.join(""),
+  )
 
 /**
  * The README wordmark: "efftui" in pixel letters set into the top border of a pane, as efftui titles its panes, over a
  * small span waterfall, drawn in `palette`.
  */
 export const wordmarkSvg = (palette: WordmarkPalette) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="efftui">
-<path d="${frame}" fill="none" stroke="${palette.border}" stroke-width="${stroke}"/>
-<g fill="${palette.text}" shape-rendering="crispEdges">${title}</g>
-${rows(palette)}
-</svg>
-`
+  String.stripMargin(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="efftui">
+    |<path d="${frame}" fill="none" stroke="${palette.border}" stroke-width="${stroke}"/>
+    |<g fill="${palette.text}" shape-rendering="crispEdges">${title}</g>
+    |${rows(palette)}
+    |</svg>
+    |`,
+  )

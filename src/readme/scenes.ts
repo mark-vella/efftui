@@ -46,9 +46,9 @@ export const heroTour = Effect.fn("Readme.heroTour")(function* (stage: Stage) {
 
     yield* snap(tick)
 
-    const spent = (yield* Clock.currentTimeMillis) - start
+    const end = yield* Clock.currentTimeMillis
 
-    yield* Effect.sleep(Duration.millis(Math.max(0, tick - spent)))
+    yield* Effect.sleep(Duration.millis(Math.max(0, tick - (end - start))))
   })
 
   const hold = (millis: number) => Effect.repeat(pacedSnap, { times: Math.ceil(millis / tick) - 1 })
@@ -57,6 +57,7 @@ export const heroTour = Effect.fn("Readme.heroTour")(function* (stage: Stage) {
 
   const typed = (text: string) =>
     Effect.forEach(String.split(text, ""), (char) => stage.key(char).pipe(Effect.andThen(snap(typingPause))), {
+      concurrency: 1,
       discard: true,
     })
 
@@ -121,9 +122,7 @@ export const themeScene = Effect.fn("Readme.themeScene")(function* (stage: Stage
   yield* showcase.kill().pipe(Effect.orDie)
   yield* Effect.sleep(Duration.seconds(1))
 
-  const frame = yield* stage.capture
-
-  return frameText(frame)
+  return yield* stage.capture.pipe(Effect.map(frameText))
 })
 
 const pickerTitle = " Themes "
@@ -137,12 +136,12 @@ export const themeStill = Effect.fn("Readme.themeStill")(function* (
   scene: string,
   theme: BuiltInThemeId,
 ) {
-  const picked = filtering(themeEntries(Option.none()), theme, theme).highlighted
+  const maybePicked = filtering(themeEntries(Option.none()), theme, theme).highlighted
 
-  if (!Option.contains(picked, theme)) {
+  if (!Option.contains(maybePicked, theme)) {
     return yield* ThemeNotShown.make({
       theme,
-      detail: `typing "${theme}" highlights ${Option.getOrElse(picked, () => "nothing")}`,
+      detail: `typing "${theme}" highlights ${Option.getOrElse(maybePicked, () => "nothing")}`,
     })
   }
 
@@ -152,17 +151,16 @@ export const themeStill = Effect.fn("Readme.themeStill")(function* (
   yield* stage.enter
   yield* stage.untilGone(pickerTitle)
 
-  const frame = yield* stage.capture
   const expected = builtInThemes[theme].palette.background
-  const background = frameBackground(frame)
 
-  if (background !== expected) {
-    return yield* ThemeNotShown.make({ theme, detail: `the background is ${background}, not ${expected}` })
-  }
-
-  if (frameText(frame) !== scene) {
-    return yield* ThemeNotShown.make({ theme, detail: `the frame no longer shows the scene:\n${frameText(frame)}` })
-  }
-
-  return frame
+  return yield* stage.capture.pipe(
+    Effect.filterOrFail(
+      (frame) => frameBackground(frame) === expected,
+      (frame) => ThemeNotShown.make({ theme, detail: `the background is ${frameBackground(frame)}, not ${expected}` }),
+    ),
+    Effect.filterOrFail(
+      (frame) => frameText(frame) === scene,
+      (frame) => ThemeNotShown.make({ theme, detail: `the frame no longer shows the scene:\n${frameText(frame)}` }),
+    ),
+  )
 })

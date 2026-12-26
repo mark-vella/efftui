@@ -37,11 +37,11 @@ const pausedFacts = {
 }
 
 const seen = (snapshot: SnapshotFrom<typeof fibersPanelMachine>) => ({
-  selected: Option.getOrElse(
-    Option.map(cursorRow(snapshot.context.tree), ({ node }) => node.label),
-    () => "nothing",
+  selected: cursorRow(snapshot.context.tree).pipe(
+    Option.map(({ node }) => node.label),
+    Option.getOrElse(() => "nothing"),
   ),
-  copy: detailsCopy(snapshot, fibersDetails),
+  copy: detailsCopy({ ...snapshot, detailsOf: fibersDetails }),
 })
 
 for (const { where, through } of debugLayers) {
@@ -79,8 +79,14 @@ for (const { where, through } of debugLayers) {
         yield* waitFor(actor, (snapshot) => snapshot.matches("captured"))
         yield* send(actor, { type: "NODE.TOGGLE" })
         yield* send(actor, { type: "FIBER.INTERRUPT" })
-        yield* Effect.forEach(Array.range(1, 5), () => send(actor, { type: "CURSOR.NEXT" }), { discard: true })
-        yield* Effect.forEach(Array.range(1, 3), () => send(actor, { type: "DETAILS.SCROLL_DOWN" }), { discard: true })
+        yield* Effect.forEach(Array.range(1, 5), () => send(actor, { type: "CURSOR.NEXT" }), {
+          concurrency: 1,
+          discard: true,
+        })
+        yield* Effect.forEach(Array.range(1, 3), () => send(actor, { type: "DETAILS.SCROLL_DOWN" }), {
+          concurrency: 1,
+          discard: true,
+        })
 
         const before = yield* waitFor(
           actor,
