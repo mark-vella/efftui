@@ -20,7 +20,8 @@ import { Port } from "@efftui/config/Port.ts"
 import { FetchHttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api"
 
-import { Api, Authorization, InstanceId, type SessionInfo } from "./Api.ts"
+import { Api, Authorization, InstanceId } from "./Api.ts"
+import type { SessionInfo } from "./Api.ts"
 import { Username } from "./auth.ts"
 import { acquireStartLock, Pid } from "./lock.ts"
 

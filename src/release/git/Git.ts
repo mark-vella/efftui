@@ -1,5 +1,6 @@
 import { Array, Config, Context, Effect, Layer, Option, Path, Schema } from "effect"
-import { simpleGit, type SimpleGit, type SimpleGitOptions } from "simple-git"
+import { simpleGit } from "simple-git"
+import type { SimpleGit, SimpleGitOptions } from "simple-git"
 
 import { CommandFailed } from "./error.ts"
 

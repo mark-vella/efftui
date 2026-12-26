@@ -12,6 +12,8 @@ export class SessionNotAdopted extends Schema.TaggedError<SessionNotAdopted>()("
   }
 }
 
+export const isSessionNotAdopted = Schema.is(SessionNotAdopted)
+
 /**
  * `kind` says which step failed: resolving the state directory, encoding the session, or writing the file. `reason`
  * describes the failure for a person.
@@ -39,7 +41,9 @@ export class SessionRequestFailed extends Schema.TaggedError<SessionRequestFaile
   { httpApiStatus: 503 }
 ) {
   override get message() {
-    if (this.reason instanceof SessionNotAdopted) return this.reason.message
+    if (isSessionNotAdopted(this.reason)) {
+      return this.reason.message
+    }
 
     return Match.value(this.reason).pipe(
       Match.when(
@@ -65,3 +69,5 @@ export class SessionRequestFailed extends Schema.TaggedError<SessionRequestFaile
     )
   }
 }
+
+export const isSessionRequestFailed = Schema.is(SessionRequestFailed)

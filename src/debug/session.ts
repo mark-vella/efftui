@@ -1,11 +1,11 @@
-import { createEffectEventStreamLogic, createEffectLogic, type EffectFailure, setupEffect } from "@xstate/effect"
+import { createEffectEventStreamLogic, createEffectLogic, setupEffect } from "@xstate/effect"
+import type { EffectFailure } from "@xstate/effect"
 import { Array, Data, Effect, Equivalence, Match, Option, Schema, Stream } from "effect"
 import type { EventFromLogic, SnapshotFrom } from "xstate"
 
 import {
   AttachmentGeneration,
   AuthorityId,
-  type Consumer,
   consumerLabel,
   DebugAuthority,
   DebuggerChange,
@@ -17,19 +17,13 @@ import {
   LeaseGeneration,
   PauseGeneration
 } from "@efftui/debugger/DebugAuthority.ts"
+import type { Consumer } from "@efftui/debugger/DebugAuthority.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { Dialect, InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { DebugControl } from "./control.ts"
-import {
-  asDebugProblem,
-  type DebugProblem,
-  failedProblem,
-  plainProblem,
-  Problem,
-  problemText,
-  Remedy
-} from "./problem.ts"
+import { asDebugProblem, failedProblem, plainProblem, Problem, problemText, Remedy } from "./problem.ts"
+import type { DebugProblem } from "./problem.ts"
 
 export const Pause = Schema.Struct({ reason: Schema.String, location: Schema.Option(SourceLocation) })
 

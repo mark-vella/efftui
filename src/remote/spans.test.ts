@@ -206,7 +206,9 @@ it.live("lean entries encode escaped and Unicode values exactly and restore pare
       removed: [text]
     })
 
-    for (const sync of [full, changed]) expect(encodedSpanTreeSync(sync)).toBe(JSON.stringify(encodeSync(sync)))
+    for (const sync of [full, changed]) {
+      expect(encodedSpanTreeSync(sync)).toBe(JSON.stringify(encodeSync(sync)))
+    }
 
     const route = yield* treeRoute(Option.none())
     const leanChild = yield* Effect.fromOption(SpanTree.find(route.tree, "child"))

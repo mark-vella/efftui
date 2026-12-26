@@ -1,7 +1,8 @@
 import { Effect, Path } from "effect"
 
 import type { Version } from "./model.ts"
-import { platformPackageName, type Target } from "./targets.ts"
+import { platformPackageName } from "./targets.ts"
+import type { Target } from "./targets.ts"
 
 export type Layout = {
   readonly root: string

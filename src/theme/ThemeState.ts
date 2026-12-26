@@ -1,5 +1,6 @@
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
-import { Cause, type Config, Context, Effect, FileSystem, Layer, Path, Result, Schema } from "effect"
+import { Cause, Context, Effect, FileSystem, Layer, Path, Result, Schema } from "effect"
+import type { Config } from "effect"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"

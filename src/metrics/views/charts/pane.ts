@@ -4,17 +4,17 @@ import type { Viewport } from "@efftui/app/scroll.ts"
 import {
   chartsSplitOf,
   freshnessOf,
-  type MetricsFacts,
   polledClient,
   pollingSummary,
-  type PollingSummary,
   selectedIndex,
   selectedView
 } from "@efftui/metrics/facts.ts"
+import type { MetricsFacts, PollingSummary } from "@efftui/metrics/facts.ts"
 import { SeriesHistory } from "@efftui/metrics/history.ts"
 import type { Format, MetricView } from "@efftui/metrics/metric-view.ts"
 import { Freshness, freshnessText, intervalText, lastPollText } from "@efftui/metrics/provenance.ts"
-import { type Row, rowText, run } from "@efftui/metrics/Run.ts"
+import { rowText, run } from "@efftui/metrics/Run.ts"
+import type { Row } from "@efftui/metrics/Run.ts"
 import { sharedIdNames } from "@efftui/metrics/series-names.ts"
 import { inBothForms, spanText, tagText, wrappedWholeOr, wrapSegments } from "@efftui/metrics/text.ts"
 import { cellWidth, displayText } from "@efftui/ui/display-text.ts"
@@ -27,7 +27,6 @@ import {
   distributionLines,
   distributionOf,
   fewestHistoryRows,
-  type History,
   historyOf,
   keptPolls,
   meanWithinRange,
@@ -35,6 +34,7 @@ import {
   scrolledStart,
   trendOf
 } from "./MetricChart.ts"
+import type { History } from "./MetricChart.ts"
 
 const muted = (line: string): Row => [run(line, "muted")]
 
@@ -209,7 +209,9 @@ const hintText = (above: number, below: number) =>
 const scrolledRows = (scrolled: Scrolled, offset: number): ReadonlyArray<Row> => {
   const window = windowOf(scrolled)
 
-  if (window.size >= window.total) return [...scrolled.pinned, ...scrolled.body]
+  if (window.size >= window.total) {
+    return [...scrolled.pinned, ...scrolled.body]
+  }
 
   const start = scrolledStart(window.anchor, offset, window.size, window.total)
   const below = window.total - start - window.size
@@ -269,10 +271,13 @@ const historyRows = (
 
   const caption = historyCaption(history, columns)
 
-  if (points === 0) return withProvenance(caption, history.empty, footerFor(0, state), rows)
+  if (points === 0) {
+    return withProvenance(caption, history.empty, footerFor(0, state), rows)
+  }
 
-  if (plotRows < fewestHistoryRows)
+  if (plotRows < fewestHistoryRows) {
     return withProvenance(caption, "History needs more rows.", footerFor(0, state), rows)
+  }
 
   const plot = plotHistory(history, { columns, rows: plotRows }, context.lastPoll)
 

@@ -1,5 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
-import { TextAttributes, type RGBA } from "@opentui/core"
+import { TextAttributes } from "@opentui/core"
+import type { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import {
   Array,
@@ -23,7 +24,8 @@ import { DevTools } from "effect/devtools"
 import { Socket, SocketServer } from "effect/socket"
 import { act } from "react"
 
-import { appLayerOn, type AppLayer } from "./runtime.ts"
+import { appLayerOn } from "./runtime.ts"
+import type { AppLayer } from "./runtime.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import {
   DebuggeeState,
@@ -128,7 +130,9 @@ const settle = async (setup: TestRendererSetup, unchangedPolls = 0, deadline = p
 
   expect(DateTime.isPastUnsafe(deadline)).toBe(false)
 
-  if (unchanged < 3) await settle(setup, unchanged, deadline)
+  if (unchanged < 3) {
+    await settle(setup, unchanged, deadline)
+  }
 }
 
 const startApp = async (
@@ -398,7 +402,7 @@ const paneTitleOf = (view: string) =>
 const spanRows = (setup: TestRendererSetup) =>
   Array.map(
     Array.filter(treeRows(setup), (row) => /^ *[▸▾·] /.test(row)),
-    (row) => row.replace(/(\S) {2,}/g, "$1  ").trimEnd()
+    (row) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
   )
 
 const overflowRow = (setup: TestRendererSetup) =>
@@ -995,7 +999,9 @@ describe("clients pane", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 3)) await press(setup, "j")
+    for (const _ of Array.range(1, 3)) {
+      await press(setup, "j")
+    }
 
     expect(stackedDetailsRows(setup)).toEqual([
       `Status    failed to start on port ${port}`,
@@ -1058,7 +1064,9 @@ describe("clients pane", () => {
 
     await connectAppsInTurn(scope, setup, port, twelveApps)
 
-    for (const _ of Array.range(1, 11)) await press(setup, "j")
+    for (const _ of Array.range(1, 11)) {
+      await press(setup, "j")
+    }
 
     const twelve = [appStatusRow(setup), statusRow(setup), stackedClientsRows(setup), stackedDetailsRows(setup)[0]]
 
@@ -1108,14 +1116,16 @@ describe("clients pane", () => {
   ] as const)(
     "closing the $overlay over the focused details leaves them focused, so j still scrolls them",
     async ({ overlay, open, close }) => {
-      const { setup } = await startApp(140, 24, serving(ServerStatus.Listening({ port: 34437 }), ["checkout"]))
+      const { setup } = await startApp(140, 24, serving(ServerStatus.Listening({ port: 34_437 }), ["checkout"]))
 
       await frameWhere(setup, showing("checkout · #1 · active"))
       await press(setup, "TAB")
 
       const background = colorsOfBackground(setup)
 
-      for (const [index, key] of open.entries()) await press(setup, key, { ctrl: index === 0 && overlay !== "help" })
+      for (const [index, key] of open.entries()) {
+        await press(setup, key, { ctrl: index === 0 && overlay !== "help" })
+      }
 
       await press(setup, close)
       await press(setup, "j")
@@ -1129,7 +1139,7 @@ describe("clients pane", () => {
   )
 
   test("a theme previewed and cancelled over the focused details restores the theme and leaves the details focused", async () => {
-    const { setup } = await startApp(140, 24, serving(ServerStatus.Listening({ port: 34437 }), ["checkout"]))
+    const { setup } = await startApp(140, 24, serving(ServerStatus.Listening({ port: 34_437 }), ["checkout"]))
 
     await frameWhere(setup, showing("checkout · #1 · active"))
     await press(setup, "TAB")
@@ -1257,70 +1267,70 @@ describe("clients pane", () => {
     },
     {
       server: "starting",
-      status: ServerStatus.Starting({ port: 34437 }),
+      status: ServerStatus.Starting({ port: 34_437 }),
       apps: [],
       focus: "details",
       row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
     },
     {
       server: "starting",
-      status: ServerStatus.Starting({ port: 34437 }),
+      status: ServerStatus.Starting({ port: 34_437 }),
       apps: [],
       focus: "main",
       row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
     },
     {
       server: "listening with no apps",
-      status: ServerStatus.Listening({ port: 34437 }),
+      status: ServerStatus.Listening({ port: 34_437 }),
       apps: [],
       focus: "details",
       row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
     },
     {
       server: "listening with no apps",
-      status: ServerStatus.Listening({ port: 34437 }),
+      status: ServerStatus.Listening({ port: 34_437 }),
       apps: [],
       focus: "main",
       row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
     },
     {
       server: "listening with one app",
-      status: ServerStatus.Listening({ port: 34437 }),
+      status: ServerStatus.Listening({ port: 34_437 }),
       apps: ["app-1"],
       focus: "details",
       row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
     },
     {
       server: "listening with one app",
-      status: ServerStatus.Listening({ port: 34437 }),
+      status: ServerStatus.Listening({ port: 34_437 }),
       apps: ["app-1"],
       focus: "main",
       row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
     },
     {
       server: "listening with twelve apps",
-      status: ServerStatus.Listening({ port: 34437 }),
+      status: ServerStatus.Listening({ port: 34_437 }),
       apps: twelveApps,
       focus: "details",
       row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
     },
     {
       server: "listening with twelve apps",
-      status: ServerStatus.Listening({ port: 34437 }),
+      status: ServerStatus.Listening({ port: 34_437 }),
       apps: twelveApps,
       focus: "main",
       row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
     },
     {
       server: "failed",
-      status: ServerStatus.Failed({ port: 34437, cause: portInUse(34437) }),
+      status: ServerStatus.Failed({ port: 34_437, cause: portInUse(34_437) }),
       apps: [],
       focus: "details",
       row: " q quit  ? help  ctrl+x menu  j/k scroll  y copy  o location  tab/shift+tab pane"
     },
     {
       server: "failed",
-      status: ServerStatus.Failed({ port: 34437, cause: portInUse(34437) }),
+      status: ServerStatus.Failed({ port: 34_437, cause: portInUse(34_437) }),
       apps: [],
       focus: "main",
       row: " q quit  ? help  ctrl+x menu  j/k select  s start/stop  enter activate  y copy"
@@ -1335,7 +1345,7 @@ describe("clients pane", () => {
     },
     {
       server: "listening with one app, showing the Tracer,",
-      status: ServerStatus.Listening({ port: 34437 }),
+      status: ServerStatus.Listening({ port: 34_437 }),
       apps: ["app-1"],
       surface: "tracer",
       focus: "main",
@@ -1351,7 +1361,7 @@ describe("clients pane", () => {
     },
     {
       server: "listening with twelve apps, showing the Tracer's Waterfall,",
-      status: ServerStatus.Listening({ port: 34437 }),
+      status: ServerStatus.Listening({ port: 34_437 }),
       apps: twelveApps,
       surface: "waterfall",
       focus: "main",
@@ -1359,7 +1369,7 @@ describe("clients pane", () => {
     },
     {
       server: "listening with a hundred apps, showing the Tracer's Waterfall,",
-      status: ServerStatus.Listening({ port: 34437 }),
+      status: ServerStatus.Listening({ port: 34_437 }),
       apps: hundredApps,
       surface: "waterfall",
       focus: "main",
@@ -1370,11 +1380,17 @@ describe("clients pane", () => {
     async ({ status, apps, surface, focus, row }) => {
       const { setup } = await startApp(80, 24, serving(status, apps))
 
-      if (surface === "tracer") await press(setup, "]")
+      if (surface === "tracer") {
+        await press(setup, "]")
+      }
 
-      if (surface === "waterfall") await showEffectTracer(setup)
+      if (surface === "waterfall") {
+        await showEffectTracer(setup)
+      }
 
-      if (focus === "details") await press(setup, "TAB")
+      if (focus === "details") {
+        await press(setup, "TAB")
+      }
 
       expect(statusRow(setup)).toBe(row)
     }
@@ -1495,19 +1511,21 @@ describe("clients pane", () => {
       const { setup } = await startApp(
         width,
         width === 80 ? 24 : 35,
-        serving(ServerStatus.Listening({ port: 34437 }), ["app-1"])
+        serving(ServerStatus.Listening({ port: 34_437 }), ["app-1"])
       )
 
       await openSurface[surface](setup)
 
-      for (const key of keys) await press(setup, key)
+      for (const key of keys) {
+        await press(setup, key)
+      }
 
       expect([titleRow(setup), statusRow(setup)]).toEqual([expect.stringContaining(`┌─ ${paneTitleOf(view)} `), row])
     }
   )
 
   test("while the server is starting, the header and the pane say so with the port", async () => {
-    const { setup } = await startApp(140, 24, serving(ServerStatus.Starting({ port: 34437 })))
+    const { setup } = await startApp(140, 24, serving(ServerStatus.Starting({ port: 34_437 })))
 
     expect(appStatusRow(setup)).toBe(" efftui  server starting on :34437")
     expect(statusRow(setup)).toBe(
@@ -1759,9 +1777,11 @@ describe("tracer pane", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) await press(setup, "j")
+    for (const _ of Array.range(1, 30)) {
+      await press(setup, "j")
+    }
 
-    expect([facts, Array.map(detailsRows(setup), (row) => row.replace(/(\S) {2,}/g, "$1  "))]).toEqual([
+    expect([facts, Array.map(detailsRows(setup), (row) => row.replaceAll(/(\S) {2,}/g, "$1  "))]).toEqual([
       ["request", "OK · 3.50ms"],
       expect.arrayContaining([
         "span  request",
@@ -1799,7 +1819,9 @@ describe("tracer pane", () => {
     await openTracer(setup)
     await frameWhere(setup, showing("root-40"))
 
-    for (const _ of Array.range(1, 25)) await press(setup, "j")
+    for (const _ of Array.range(1, 25)) {
+      await press(setup, "j")
+    }
 
     await press(setup, "g")
     await press(setup, "o")
@@ -1877,7 +1899,9 @@ describe("tracer pane", () => {
 
     const before = [spanRows(setup).length, overflowRow(setup)]
 
-    for (const _ of Array.range(1, 25)) await press(setup, "j")
+    for (const _ of Array.range(1, 25)) {
+      await press(setup, "j")
+    }
 
     expect([
       ...before,
@@ -1904,7 +1928,9 @@ describe("tracer pane", () => {
     await press(setup, "TAB")
 
     for (const _ of Array.range(1, 30)) {
-      if (/http\.route +\/orders/.test(setup.captureCharFrame())) break
+      if (/http\.route +\/orders/.test(setup.captureCharFrame())) {
+        break
+      }
 
       await press(setup, "j")
     }
@@ -1946,7 +1972,9 @@ const startWithDemoMetrics = async (width = 140, height = 24) => {
 }
 
 const pressRepeatedly = async (setup: TestRendererSetup, key: Key, count: number): Promise<void> => {
-  if (count === 0) return
+  if (count === 0) {
+    return
+  }
 
   await press(setup, key)
   await pressRepeatedly(setup, key, count - 1)
@@ -1976,7 +2004,7 @@ describe("metrics pane", () => {
     await openMetricsPane(setup)
     await frameWhere(setup, showing("http.requests"))
 
-    expect(metricRow(setup, "http.requests")).toMatch(/^· C http\.requests  method=GET +5 req$/)
+    expect(metricRow(setup, "http.requests")).toMatch(/^· C http\.requests {2}method=GET +5 req$/)
   })
 
   test("enter expands the histogram into its count, sum, min, max and buckets, and h folds it again", async () => {
@@ -2105,7 +2133,7 @@ describe("metrics pane", () => {
     )
     await frameWhere(setup, showing("a.first"))
 
-    expect(Array.map(Array.drop(paneLines(setup), 1), (line) => line.replace(/ +/g, " "))).toEqual([
+    expect(Array.map(Array.drop(paneLines(setup), 1), (line) => line.replaceAll(/ +/g, " "))).toEqual([
       "· C a.first 1",
       "▾ S s.latency 88 (p100)",
       " p50 77",
@@ -2170,7 +2198,9 @@ const spawnDebuggee = async (scope: Scope.Scope) => {
 const pressSequence = async (setup: TestRendererSetup, keys: ReadonlyArray<Key>) => {
   await pressLeader(setup)
 
-  for (const key of keys) await press(setup, key)
+  for (const key of keys) {
+    await press(setup, key)
+  }
 }
 
 const attachTo = async (setup: TestRendererSetup, url: string) => {
@@ -2187,7 +2217,7 @@ const lacking = (text: string) => (frame: string) => !frame.includes(text)
 const debuggeeFrameWhere = (setup: TestRendererSetup, predicate: (frame: string) => boolean) =>
   frameWhere(setup, predicate, debuggeeDeadline())
 
-const squeezed = (row: string) => row.replace(/(\S) {2,}/g, "$1  ").trimEnd()
+const squeezed = (row: string) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
 
 const showingRow = (text: string) => (frame: string) => frame.split("\n").some((row) => squeezed(row).includes(text))
 
@@ -2219,7 +2249,9 @@ const selectedPaneRow = (setup: TestRendererSetup) => {
 }
 
 const pressTimes = async (setup: TestRendererSetup, key: Key, times: number): Promise<void> => {
-  if (times < 1) return
+  if (times < 1) {
+    return
+  }
 
   await press(setup, key)
   await pressTimes(setup, key, times - 1)
@@ -2276,7 +2308,7 @@ const refusingSession: DebugSession = {
     new InspectorError({
       reason: new InspectorCommandFailed({
         method: "Debugger.resume",
-        code: Option.some(-32000),
+        code: Option.some(-32_000),
         detail: Option.some("Can only perform operation while paused")
       })
     })
@@ -2352,7 +2384,7 @@ describe("debug surfaces", () => {
       "demo/Inventory",
       "A service in the paused fiber's context."
     ])
-    expect(detailsOf(setup, "Selected service")[5]).toMatch(/^Fiber  Fiber#\d+ \(current\)$/)
+    expect(detailsOf(setup, "Selected service")[5]).toMatch(/^Fiber {2}Fiber#\d+ \(current\)$/)
 
     await showSurface(setup, "s")
     await debuggeeFrameWhere(setup, showingRow("demo.restock  debuggee.ts:"))
@@ -2443,7 +2475,7 @@ describe("debug surfaces", () => {
     await press(setup, "RETURN")
     await debuggeeFrameWhere(setup, showingRow("Interrupted  false"))
 
-    const heartbeat = Array.findFirst(debugRows(setup), (row) => /^ {2}▸ Fiber#\d+  demo\.heartbeat$/.test(row)).pipe(
+    const heartbeat = Array.findFirst(debugRows(setup), (row) => /^ {2}▸ Fiber#\d+ {2}demo\.heartbeat$/.test(row)).pipe(
       Option.map((row) => row.trim().replace("▸ ", "").replace("  demo.heartbeat", "")),
       Option.getOrElse(() => "no child fiber")
     )
@@ -2488,7 +2520,9 @@ describe("debug surfaces", () => {
     await press(setup, "RETURN")
     await debuggeeFrameWhere(setup, showingRow('name  "demo.restock"'))
 
-    for (const _ of Array.range(1, 40)) await press(setup, "j")
+    for (const _ of Array.range(1, 40)) {
+      await press(setup, "j")
+    }
 
     expect(frameRows(setup)[17]).toMatch(/^└─+┘$/)
     expect(frameRows(setup)[16]).toMatch(/^│rows \d+–\d+ of \d+ · ↑ \d+ above · selected \d+ +│$/)
@@ -2595,7 +2629,7 @@ describe("debug surfaces", () => {
     await showSurface(setup, "b")
     await frameWhere(setup, showing(notice))
     await pressSequence(setup, ["d", "p"])
-    await frameWhere(setup, showing(problem[0]!))
+    await frameWhere(setup, showing(problem[0]))
 
     expect(paneRows(setup).slice(0, 2 + problem.length)).toEqual([
       notice,
@@ -2847,9 +2881,13 @@ describe("debug surfaces", () => {
 
       await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
 
-      if (detach) await pressSequence(setup, ["d", "d"])
+      if (detach) {
+        await pressSequence(setup, ["d", "d"])
+      }
 
-      if (focus === "details") await press(setup, "TAB")
+      if (focus === "details") {
+        await press(setup, "TAB")
+      }
 
       await frameWhere(setup, showing(segment))
 
@@ -2859,7 +2897,7 @@ describe("debug surfaces", () => {
 
   test("at 76 columns with twelve apps and a paused session, the header alone carries the server and client summary", async () => {
     const layer = attachedTo(disconnectedSession, { state: pausedSession, pauseOnDefects: false }).pipe(
-      Layer.provideMerge(serving(ServerStatus.Listening({ port: 34437 }), twelveApps))
+      Layer.provideMerge(serving(ServerStatus.Listening({ port: 34_437 }), twelveApps))
     )
 
     const { setup } = await startApp(76, 24, layer)
@@ -2889,7 +2927,7 @@ const selectedSpan = (setup: TestRendererSetup) => framedPaneRows(setup, "Select
 
 const withoutBars = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.replace(/ *[▏▎▍▌▋▊▉█].*$/, ""))
 
-const spaced = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.replace(/(\S) {2,}/g, "$1  ").trimEnd())
+const spaced = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd())
 
 const spansOnLineWith = (setup: TestRendererSetup, text: string) =>
   Option.fromNullishOr(
@@ -3134,11 +3172,15 @@ describe("tracer waterfall view", () => {
     await press(setup, "+")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 3)) await press(setup, "j")
+    for (const _ of Array.range(1, 3)) {
+      await press(setup, "j")
+    }
 
     const chosen = [waterfall(setup)[0], isHighlighted(setup, "· auth"), isHighlighted(setup, "succeeded")]
 
-    for (const _ of Array.range(1, 3)) await press(setup, "v", { shift: true })
+    for (const _ of Array.range(1, 3)) {
+      await press(setup, "v", { shift: true })
+    }
 
     await press(setup, "TAB", { shift: true })
     await press(setup, "j")
@@ -3147,7 +3189,9 @@ describe("tracer waterfall view", () => {
 
     const inTree = selectedSpan(setup)[0]
 
-    for (const _ of Array.range(1, 3)) await press(setup, "v")
+    for (const _ of Array.range(1, 3)) {
+      await press(setup, "v")
+    }
 
     await frameWhere(setup, showing("┌─ Waterfall"))
     await press(setup, "TAB")
@@ -3214,11 +3258,15 @@ describe("tracer waterfall view", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 18)) await press(setup, "j")
+    for (const _ of Array.range(1, 18)) {
+      await press(setup, "j")
+    }
 
     const identity = spaced(selectedSpan(setup))
 
-    for (const _ of Array.range(1, 30)) await press(setup, "k")
+    for (const _ of Array.range(1, 30)) {
+      await press(setup, "k")
+    }
 
     expect([waterfallTitle(setup), summary, identity, spaced(selectedSpan(setup))[0]]).toEqual([
       "Waterfall · checkout · trace-1",
@@ -3293,7 +3341,9 @@ describe("tracer waterfall view", () => {
     await press(setup, "j")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) await press(setup, "j")
+    for (const _ of Array.range(1, 30)) {
+      await press(setup, "j")
+    }
 
     expect(Array.filter(spaced(selectedSpan(setup)), (row) => row.includes("plain"))).toEqual(["evil [41mRED…  plain"])
   })

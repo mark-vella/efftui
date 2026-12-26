@@ -1,4 +1,5 @@
-import { Config, type Path } from "effect"
+import { Config } from "effect"
+import type { Path } from "effect"
 
 /** `$XDG_STATE_HOME/efftui/<name>`, or under `~/.local/state` when `XDG_STATE_HOME` is unset. */
 export const stateDirectory = (path: Path.Path, name: string) =>

@@ -1,7 +1,9 @@
 import { expect } from "bun:test"
 import { NativeError, NativeStatus } from "@opentui/core"
-import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing"
-import { waitFor, type EffectActor } from "@xstate/effect"
+import { createTestRenderer } from "@opentui/core/testing"
+import type { TestRendererSetup } from "@opentui/core/testing"
+import { waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Clock, Duration, Effect, Exit, Scope } from "effect"
 import { act } from "react"
 
@@ -41,7 +43,9 @@ export const settledFrame = async (setup: TestRendererSetup): Promise<string> =>
   try {
     return setup.captureCharFrame()
   } catch (error) {
-    if (error instanceof NativeError && error.status === NativeStatus.OutputBusy) return settledFrame(setup)
+    if (error instanceof NativeError && error.status === NativeStatus.OutputBusy) {
+      return settledFrame(setup)
+    }
 
     throw error
   }

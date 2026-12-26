@@ -36,7 +36,8 @@ import {
   sessionCredentials
 } from "@efftui/testing/session-api.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { type EventTopic, IngestStatus, type SessionEvent } from "./Api.ts"
+import { IngestStatus } from "./Api.ts"
+import type { EventTopic, SessionEvent } from "./Api.ts"
 import { LeaseHeader } from "./DebuggerApi.ts"
 import { EventStreamConsumers, HeartbeatInterval, subscribe } from "./events.ts"
 import { SessionEndpoint } from "./SessionEndpoint.ts"
@@ -60,7 +61,9 @@ const reading = Effect.fnUntraced(function* <E>(events: Stream.Stream<SessionEve
     while (true) {
       const event = yield* next
 
-      if (isOf(event)) return event
+      if (isOf(event)) {
+        return event
+      }
     }
   })
 

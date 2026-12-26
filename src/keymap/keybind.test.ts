@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { Effect, Record, Schema } from "effect"
 
 import { it } from "@efftui/testing/effect-test.ts"
-import { Definitions, KeybindOverrides, resolveKeybinds, type Keybinds } from "./keybind.ts"
+import { Definitions, KeybindOverrides, resolveKeybinds } from "./keybind.ts"
+import type { Keybinds } from "./keybind.ts"
 
 const keysOf = (keybinds: Keybinds, command: string) => keybinds.get(command).map((binding) => binding.key)
 

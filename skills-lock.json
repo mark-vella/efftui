@@ -1,49 +1,61 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
     "effect-client-wrapper": {
       "source": "RhysSullivan/skills",
       "ref": "main",
+      "commit": "ab3a4551e277653cd4300107fd3d3197bc7e385b",
       "sourceType": "github",
       "skillPath": "skills/effect-client-wrapper/SKILL.md",
-      "computedHash": "0b9dfa4fdd02e88d979f4d592fc7fd71305d224b36ca4753e5c4b50022c93daf"
+      "computedHash": "7af4dd0552d0b55fc245519b75781cd1a3298d0328106c8e9755cb05a22cc6e3"
     },
     "effect-service-design": {
       "source": "dmmulroy/skills",
       "ref": "main",
+      "commit": "8603380821fee6a77c82639f364ce8fe4f5a92be",
       "sourceType": "github",
       "skillPath": "effect-service-design/SKILL.md",
-      "computedHash": "307d3af97e0343c761d56c260310c75b7e754aec2e64c3dee8c0946570d310ee"
+      "computedHash": "930773d96339c6decd50293d9d711d69419b0d0165e2c2ae35599dee8467567a"
     },
     "effect-ts": {
       "source": "effect-ts/skills",
+      "commit": "155c50c911f9c99c294ef8a4461981c5bbe6453e",
       "sourceType": "github",
       "skillPath": "skills/effect-ts/SKILL.md",
-      "computedHash": "cb225ba5dda169883dfee680fba6c570c89245ba19242a9bc5c3f2ac8218a55f"
+      "computedHash": "0e5d926566561f7fe206f5f60c1c53e21d1519fd6de8408a7e3c9934d55ad04f"
     },
     "effect-v3-to-v4": {
       "source": "effect-ts/skills",
+      "commit": "155c50c911f9c99c294ef8a4461981c5bbe6453e",
       "sourceType": "github",
       "skillPath": "skills/effect-v3-to-v4/SKILL.md",
-      "computedHash": "0f4d927beabf2d53d07de7c7fd42e68d4100ead4129ed06e13b92986ff55713f"
+      "computedHash": "df1435662eee2663a39a051d6933fa854eb206ffa6ce24500325e3c7ee183386"
     },
     "herdr": {
       "source": "herdrdev/herdr",
+      "commit": "e8d7d9705a7a2c89cef4dd42079379f05685af87",
       "sourceType": "github",
       "skillPath": "skills/herdr/SKILL.md",
-      "computedHash": "66715d76e5947497431ec0db32f2693b9c916ad799c3f32b99e6174b4b9c607f"
+      "computedHash": "344ecec0a92a8e56ae86c2bc4cd30d94478a4fb85790e0c8de35cb7cd7ef48a9"
     },
     "install-anti-slop": {
       "source": "dmmulroy/anti-slop",
+      "commit": "63dbb09f73438e550a6991dc6d778f979ffbf183",
       "sourceType": "github",
       "skillPath": "skills/install-anti-slop/SKILL.md",
-      "computedHash": "4031728fbe75bdcad6ee3208fd52b5d66e167b056fefee1fa9758e9a6cb9c0c8"
+      "computedHash": "3d0294ca7cca885e1c676fe52ca49f127089ec7aa6e6e3e5fb2d9a38333ad1b3"
     },
     "opentui": {
       "source": "anomalyco/opentui",
+      "commit": "6fba984ebd649e519b38e22e9abba37662c01cba",
       "sourceType": "github",
       "skillPath": "packages/web/src/content/SKILL.md",
-      "computedHash": "8b75df1b9a90eb12f6d0dd942b8bc27ec3d64d0505cbbb0286bc6376901a9bec"
+      "computedHash": "d72f84d427fe78a324eae21e7ccb59831b28c466a4aec0047602caa909f84fa6"
+    },
+    "traits": {
+      "source": "./node_modules/traits",
+      "sourceType": "local",
+      "computedHash": "0feea79a8dfeebf24fd991f608d0ae468d7edc1733d1688157164496121e9d27"
     }
   }
 }

@@ -46,7 +46,9 @@ const magnitudeOf = (token: string) => {
   const [, digits = "", exponent, suffix = ""] = /^(-?[\d,]*\.?\d+)(?:E(-?\d+)|([KMBT]))?$/.exec(token) ?? []
   const base = globalThis.Number(digits.replaceAll(",", ""))
 
-  if (exponent !== undefined) return base * 10 ** globalThis.Number(exponent)
+  if (exponent !== undefined) {
+    return base * 10 ** globalThis.Number(exponent)
+  }
 
   return base * (suffixes[suffix] ?? 1)
 }
@@ -69,7 +71,7 @@ const bodies = Array.flatMap(Array.range(16, 40), (step) =>
   Array.map([12, 22, 33, 38], (rows): Viewport => ({ columns: step * 5, rows }))
 )
 
-const magnitudes = [3.25, 1234.5, 98765432.1, 123456789012345, 1e30, 3e100, 8e307]
+const magnitudes = [3.25, 1234.5, 98_765_432.1, 123_456_789_012_345, 1e30, 3e100, 8e307]
 
 const atTop = { chartsScroll: 0, details: 0 }
 
@@ -108,7 +110,7 @@ describe("numbers in the Metrics details", () => {
   })
 
   test("a long bigint counter reads its count whole or compact at every width", () => {
-    const count = 123456789012345678901234567890123n
+    const count = 123_456_789_012_345_678_901_234_567_890_123n
 
     const failures = Array.flatMap(bodies, (body) => {
       const lines = headerOf(contextOf([[counter("c", count)]], body))
@@ -196,7 +198,7 @@ describe("series that share an id in the Metrics Tree", () => {
       [{ route: "/a common=foo" }, { route: "/a", common: "foo" }],
       [{ route: "/a\u0007" }, { route: "/a\t" }, { route: "/a\u0008" }],
       [{ route: "/a\u2028b" }, { route: "/a b" }, { route: "/a\u00a0b" }],
-      [{ route: 'x"y' }, { route: 'x\\"y' }, { route: "x" }]
+      [{ route: 'x"y' }, { route: String.raw`x\"y` }, { route: "x" }]
     ]
 
     const tagged = Array.flatMap([5, 40, 77], (idLength) =>
@@ -287,7 +289,7 @@ describe("series that share an id in the Metrics Tree", () => {
   })
 })
 
-const shownNumber = "-?[\\d,]*\\.?\\d+(?:E-?\\d+|[KMBT])?"
+const shownNumber = String.raw`-?[\d,]*\.?\d+(?:E-?\d+|[KMBT])?`
 
 const exponents: Record<string, string> = { K: "3", M: "6", B: "9", T: "12" }
 
@@ -343,7 +345,7 @@ const boundPairs: ReadonlyArray<readonly [number, number]> = [
   [-1.7976931348623157e308, 1.7976931348623157e308],
   [-1e30, 1e30],
   [-5.55555555, -5.55555554],
-  [1234567.891, 1234567.892]
+  [1_234_567.891, 1_234_567.892]
 ]
 
 const histogramIn = ([low, high]: readonly [number, number]) =>
@@ -446,10 +448,21 @@ describe("histogram bounds in the Metrics details", () => {
   })
 })
 
+const payloadsAt = (metric: DevToolsSchema.Metric, columns: number) => {
+  const { view, series } = viewAndSeries([metric])
+
+  return Array.dedupe(
+    Array.map(
+      Array.getSomes(Array.map(metricDetails(view, series, noSource, columns).full, Details.copyOf)),
+      (copy) => `${copy.name}: ${copy.text}`
+    )
+  )
+}
+
 describe("copying a Metrics details fact", () => {
   test("copies the same payloads at every width, built from the original values", () => {
     const kinds = [
-      counter("c", 123456789012345678901234567890123n, { route: "/a common=foo\u0007" }),
+      counter("c", 123_456_789_012_345_678_901_234_567_890_123n, { route: "/a common=foo\u0007" }),
       gauge("g", 1.2345678901234568e30, { attributes: { unit: "ms" }, description: "pool" }),
       frequency("f", { "a b": 3 }, { attributes: { kind: "x\ty" } }),
       observedHistogram(
@@ -471,17 +484,6 @@ describe("copying a Metrics details fact", () => {
         { attributes: { unit: "ms" } }
       )
     ]
-
-    const payloadsAt = (metric: DevToolsSchema.Metric, columns: number) => {
-      const { view, series } = viewAndSeries([metric])
-
-      return Array.dedupe(
-        Array.map(
-          Array.getSomes(Array.map(metricDetails(view, series, noSource, columns).full, Details.copyOf)),
-          (copy) => `${copy.name}: ${copy.text}`
-        )
-      )
-    }
 
     const varying = Array.filter(kinds, (metric) =>
       Array.some(

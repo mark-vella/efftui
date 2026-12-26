@@ -1,7 +1,8 @@
 import type { CapturedFrame } from "@opentui/core"
 import { Array, Clock, Duration, Effect, Option, Ref, String } from "effect"
 
-import { type BuiltInThemeId, builtInThemes } from "@efftui/theme/catalog.ts"
+import { builtInThemes } from "@efftui/theme/catalog.ts"
+import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { filtering, themeEntries } from "@efftui/theme/picker.ts"
 import { ThemeNotShown } from "./error.ts"
 import { frameBackground, frameText } from "./frame-page.ts"

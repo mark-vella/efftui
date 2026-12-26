@@ -3,7 +3,8 @@ import { Effect, Option } from "effect"
 
 import { it } from "@efftui/testing/effect-test.ts"
 import { InvalidTag, TagMismatch } from "./error.ts"
-import { distTag, releaseOf, releaseTag, type RootPackage, Version } from "./model.ts"
+import { distTag, releaseOf, releaseTag, Version } from "./model.ts"
+import type { RootPackage } from "./model.ts"
 
 const rootPackage = (version: string): RootPackage => ({
   name: "@markvella/efftui",

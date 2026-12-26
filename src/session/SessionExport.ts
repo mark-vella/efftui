@@ -1,17 +1,7 @@
 import { BunFileSystem, BunPath } from "@effect/platform-bun"
-import {
-  Array,
-  type Config,
-  Context,
-  DateTime,
-  Effect,
-  FileSystem,
-  Layer,
-  Match,
-  Path,
-  PlatformError,
-  Schema
-} from "effect"
+import type { PlatformError } from "effect"
+import { Array, Context, DateTime, Effect, FileSystem, Layer, Match, Path, Schema } from "effect"
+import type { Config } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
 import { stateDirectory } from "@efftui/app/state-directory.ts"
@@ -19,7 +9,8 @@ import { MetricView } from "@efftui/metrics/metric-view.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { SessionExportFailed, type SessionRequestFailed } from "./error.ts"
+import { SessionExportFailed } from "./error.ts"
+import type { SessionRequestFailed } from "./error.ts"
 
 const ExportedSpan = Schema.Struct({
   span: DevToolsSchema.ParentSpan,

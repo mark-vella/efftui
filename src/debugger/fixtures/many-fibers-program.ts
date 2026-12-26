@@ -17,9 +17,13 @@ const nested = (index: number) =>
   )
 
 const forked = (index: number) => {
-  if (index % 10 === 0) return Effect.forkChild(nested(index))
+  if (index % 10 === 0) {
+    return Effect.forkChild(nested(index))
+  }
 
-  if (index % 7 === 0) return Effect.forkChild(Effect.uninterruptible(sleeper(index)))
+  if (index % 7 === 0) {
+    return Effect.forkChild(Effect.uninterruptible(sleeper(index)))
+  }
 
   return Effect.forkChild(sleeper(index))
 }

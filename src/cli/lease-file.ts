@@ -6,7 +6,8 @@ import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { Port } from "@efftui/config/Port.ts"
 import { Consumer, consumerLabel, LeaseToken } from "@efftui/debugger/domain.ts"
 import { InstanceId } from "@efftui/server/Api.ts"
-import { readSessionRecord, type SessionRecord } from "@efftui/server/record.ts"
+import { readSessionRecord } from "@efftui/server/record.ts"
+import type { SessionRecord } from "@efftui/server/record.ts"
 import { LeaseFileFailed } from "./errors.ts"
 
 const LeaseFile = Schema.fromJsonString(
@@ -146,7 +147,9 @@ export const sweepLeases = Effect.fn("LeaseFile.sweep")(function* (live: Session
   yield* Effect.forEach(
     names,
     Effect.fnUntraced(function* (instanceId) {
-      if (instanceId === live.id) return
+      if (instanceId === live.id) {
+        return
+      }
 
       const instance = path.join(directory, instanceId)
 
@@ -155,7 +158,9 @@ export const sweepLeases = Effect.fn("LeaseFile.sweep")(function* (live: Session
         Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
       )
 
-      if (Option.isNone(stat)) return
+      if (Option.isNone(stat)) {
+        return
+      }
 
       if (stat.value.type !== "Directory") {
         yield* fs.remove(instance, { force: true })
@@ -167,7 +172,9 @@ export const sweepLeases = Effect.fn("LeaseFile.sweep")(function* (live: Session
       const records = yield* Effect.forEach(consumers, (consumer) => recordsIn(path.join(instance, consumer)))
       const stored = Array.head(Array.flatten(records))
 
-      if (Option.isNone(stored)) return
+      if (Option.isNone(stored)) {
+        return
+      }
 
       const record = yield* readSessionRecord(stored.value.port)
 

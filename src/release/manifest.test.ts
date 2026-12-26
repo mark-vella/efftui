@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 
 import { launcherManifest, platformManifest } from "./manifest.ts"
-import { type RootPackage, Version } from "./model.ts"
+import { Version } from "./model.ts"
+import type { RootPackage } from "./model.ts"
 import { targets } from "./targets.ts"
 
 const rootPackage: RootPackage = {

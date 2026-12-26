@@ -10,9 +10,9 @@ import {
   Ref,
   Schedule,
   Schema,
-  type Scope,
   String
 } from "effect"
+import type { Scope } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 

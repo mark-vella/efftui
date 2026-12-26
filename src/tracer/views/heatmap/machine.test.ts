@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, Effect, Layer, Option } from "effect"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
@@ -8,7 +9,8 @@ import { reported, someParent, span, spanJson, startedAt, succeededBetween } fro
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { heatmapMachine, type HeatmapEvent } from "./machine.ts"
+import { heatmapMachine } from "./machine.ts"
+import type { HeatmapEvent } from "./machine.ts"
 import { heatmapPane } from "./pane.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 
@@ -70,6 +72,15 @@ const showHeatmap = Effect.gen(function* () {
 
   return actor
 })
+
+const ingest = (telemetry: ReadonlyArray<SpanTree.Telemetry>) =>
+  SpanStore.use((store) => Effect.forEach(telemetry, (message) => store.ingest(reported(message)), { discard: true }))
+
+const rootsReach = (actor: HeatmapActor, count: number) =>
+  waitFor(actor, ({ context }) => context.tree.roots.length === count, { timeout: "3 seconds" })
+
+const arrive = (telemetry: ReadonlyArray<SpanTree.Telemetry>, roots: number) => (actor: HeatmapActor) =>
+  ingest(telemetry).pipe(Effect.andThen(rootsReach(actor, roots)))
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
@@ -315,14 +326,6 @@ for (const { where, layer } of spanStores) {
         span({ spanId: `${name}-${end}-${index}`, name, status: succeededBetween(ms(end - 1), ms(end)) })
       )
 
-    const ingest = (telemetry: ReadonlyArray<SpanTree.Telemetry>) =>
-      SpanStore.use((store) =>
-        Effect.forEach(telemetry, (message) => store.ingest(reported(message)), { discard: true })
-      )
-
-    const rootsReach = (actor: HeatmapActor, count: number) =>
-      waitFor(actor, ({ context }) => context.tree.roots.length === count, { timeout: "3 seconds" })
-
     const whileHidden = Effect.fnUntraced(function* (
       actor: HeatmapActor,
       change: Effect.Effect<unknown, never, SpanStore>
@@ -336,9 +339,6 @@ for (const { where, layer } of spanStores) {
     const laterInterval = endingAt("beta", 4, 100)
 
     const sameInterval = [span({ spanId: "alpha-again", name: "alpha", status: succeededBetween(ms(0), ms(1)) })]
-
-    const arrive = (telemetry: ReadonlyArray<SpanTree.Telemetry>, roots: number) => (actor: HeatmapActor) =>
-      ingest(telemetry).pipe(Effect.andThen(rootsReach(actor, roots)))
 
     const arriveWhileHidden = (telemetry: ReadonlyArray<SpanTree.Telemetry>, roots: number) => (actor: HeatmapActor) =>
       whileHidden(actor, ingest(telemetry)).pipe(Effect.andThen(rootsReach(actor, roots)))

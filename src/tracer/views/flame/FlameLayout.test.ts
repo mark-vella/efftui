@@ -3,16 +3,8 @@ import { Array, Option } from "effect"
 
 import { midEllipsis } from "@efftui/ui/display-text.ts"
 import type { FlameNode } from "./FlameGraph.ts"
-import {
-  rowNeighbor,
-  boxLabel,
-  boxRows,
-  paintRow,
-  parentOf,
-  widestChild,
-  type FlameBox,
-  type FlameFrame
-} from "./FlameLayout.ts"
+import { rowNeighbor, boxLabel, boxRows, paintRow, parentOf, widestChild } from "./FlameLayout.ts"
+import type { FlameBox, FlameFrame } from "./FlameLayout.ts"
 
 const node = (
   name: string,

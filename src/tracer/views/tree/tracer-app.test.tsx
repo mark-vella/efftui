@@ -3,7 +3,8 @@ import type { RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, DateTime, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
 
-import { appLayerOn, appLayerWith, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { frameShowing, noticeRow, press, startSession } from "@efftui/testing/app-session.ts"
@@ -35,7 +36,7 @@ const tree = (setup: TestRendererSetup) => framedRows(setup, "Tree · newest fir
 
 const details = (setup: TestRendererSetup) => framedRows(setup, "Selected span")
 
-const compact = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.replace(/(\S) {2,}/g, "$1  "))
+const compact = (rows: ReadonlyArray<string>) => Array.map(rows, (row) => row.replaceAll(/(\S) {2,}/g, "$1  "))
 
 const overflowLine = (setup: TestRendererSetup) =>
   Option.getOrElse(
@@ -182,7 +183,9 @@ describe("the Tracer's Tree view", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, stops.indexOf(noteRow))) await press(setup, "j")
+    for (const _ of Array.range(1, stops.indexOf(noteRow))) {
+      await press(setup, "j")
+    }
 
     await press(setup, "y")
     await frameShowing(setup, "Copied")
@@ -223,7 +226,9 @@ describe("the Tracer's Tree view", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, stops.indexOf(noteRow))) await press(setup, "j")
+    for (const _ of Array.range(1, stops.indexOf(noteRow))) {
+      await press(setup, "j")
+    }
 
     await press(setup, "y")
     await frameShowing(setup, "Copied")
@@ -273,7 +278,9 @@ describe("the Tracer's Tree view", () => {
     await press(setup, "TAB")
 
     for (const [[from, to], label] of Array.zip(Array.zip([0, ...targets], targets), ["note", "blob", "detail"])) {
-      for (const _ of Array.range(1, to - from)) await press(setup, "j")
+      for (const _ of Array.range(1, to - from)) {
+        await press(setup, "j")
+      }
 
       await press(setup, "y")
       await frameShowing(setup, `Copied ${label}`)
@@ -334,7 +341,9 @@ describe("the Tracer's Tree view", () => {
     const focused = borderColors(setup)
     const firstLine = details(setup)[0]
 
-    for (const _ of Array.range(1, 22)) await press(setup, "j")
+    for (const _ of Array.range(1, 22)) {
+      await press(setup, "j")
+    }
 
     await press(setup, "y")
     await frameShowing(setup, "Copied")
@@ -364,11 +373,15 @@ describe("the Tracer's Tree view", () => {
 
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 8)) await press(setup, "j")
+    for (const _ of Array.range(1, 8)) {
+      await press(setup, "j")
+    }
 
     const atP99 = compact(details(setup))
 
-    for (const _ of Array.range(1, 8)) await press(setup, "k")
+    for (const _ of Array.range(1, 8)) {
+      await press(setup, "k")
+    }
 
     expect([atP99, compact(details(setup)), tree(setup)]).toEqual([
       [
@@ -402,7 +415,9 @@ describe("the Tracer's Tree view", () => {
     await frameShowing(setup, "upload")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 30)) await press(setup, "j")
+    for (const _ of Array.range(1, 30)) {
+      await press(setup, "j")
+    }
 
     await press(setup, "y")
     await frameShowing(setup, "Copied note")
@@ -425,7 +440,9 @@ describe("the Tracer's Tree view", () => {
     await press(setup, "]")
     await frameShowing(setup, "Checkout.submit")
 
-    for (const key of keys) await press(setup, key)
+    for (const key of keys) {
+      await press(setup, key)
+    }
 
     await frameShowing(setup, `┌─ ${title} ─`)
 
@@ -537,7 +554,9 @@ describe("the Tracer's Tree view", () => {
 
     const opened = overflowLine(setup)
 
-    for (const _ of Array.range(1, 30)) await press(setup, "j")
+    for (const _ of Array.range(1, 30)) {
+      await press(setup, "j")
+    }
 
     expect([roots, opened, overflowLine(setup), tree(setup)[0]]).toEqual([
       "rows 1–29 of 500 · ↓ 471 below · selected 1",

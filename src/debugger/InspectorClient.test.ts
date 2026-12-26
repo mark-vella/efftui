@@ -106,7 +106,9 @@ it.live(
       const firstIds: Array<number> = []
 
       const url = yield* serveFakeInspector((request) => {
-        if (request.method === "Runtime.evaluate") firstIds.push(request.id)
+        if (request.method === "Runtime.evaluate") {
+          firstIds.push(request.id)
+        }
 
         return answerAsNode(request)
       })
@@ -155,7 +157,9 @@ it.live(
 
       const collectWarnings = Logger.layer([
         Logger.make(({ logLevel, message }) => {
-          if (logLevel === "Warn") warnings.push(String(Array.ensure(message)[0]))
+          if (logLevel === "Warn") {
+            warnings.push(String(Array.ensure(message)[0]))
+          }
         })
       ])
 
@@ -217,7 +221,7 @@ describe.each<[InspectorRuntime, string]>([
         expect(error.reason).toEqual(
           new InspectorCommandFailed({
             method: "Nope.missing",
-            code: Option.some(-32601),
+            code: Option.some(-32_601),
             detail: Option.some(missingMethodMessage)
           })
         )

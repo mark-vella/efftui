@@ -43,7 +43,9 @@ const endedSpansBySubtree = new WeakMap<SpanTree.SpanNode, ReadonlyArray<EndedSp
 const endedSpansIn = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): ReadonlyArray<EndedSpan> => {
   const known = endedSpansBySubtree.get(node)
 
-  if (known !== undefined) return known
+  if (known !== undefined) {
+    return known
+  }
 
   const spans = Array.appendAll(
     endedSpanOf(node),
@@ -318,8 +320,11 @@ export const grid = (spans: ReadonlyArray<EndedSpan>, size: GridSize, filter: Na
         const index = indexOf(size.columns, cellOf({ time, bands, bandSize }, span))
         const inCell = cells.get(index)
 
-        if (inCell === undefined) cells.set(index, [span])
-        else inCell.push(span)
+        if (inCell === undefined) {
+          cells.set(index, [span])
+        } else {
+          inCell.push(span)
+        }
       }
 
       const busiest = busiestOf(cells, size.columns)

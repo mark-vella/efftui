@@ -1,5 +1,6 @@
 import { useAtomSet, useAtomSuspense } from "@effect/atom-react"
-import { TextAttributes, type BoxRenderable } from "@opentui/core"
+import { TextAttributes } from "@opentui/core"
+import type { BoxRenderable } from "@opentui/core"
 import { Array, DateTime, Option } from "effect"
 
 import type { Pane } from "@efftui/app/machine.ts"
@@ -14,16 +15,8 @@ import { useTheme } from "@efftui/ui/use-theme.ts"
 import { clients, clientsPaneAtom, nowAtom } from "./atoms.ts"
 import { elapsedSince } from "./elapsed.ts"
 import { clientsLayout } from "./layout.ts"
-import {
-  clientDetails,
-  ConnectionEvent,
-  DetailLine,
-  DetailValue,
-  detailsOffset,
-  ServerView,
-  type ClientsContext,
-  type LogEntry
-} from "./machine.ts"
+import { clientDetails, ConnectionEvent, DetailLine, DetailValue, detailsOffset, ServerView } from "./machine.ts"
+import type { ClientsContext, LogEntry } from "./machine.ts"
 import { clientWindow, shownLog } from "./pane.ts"
 
 const unmeasured = { columns: 0, rows: 0 }

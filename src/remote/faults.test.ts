@@ -10,6 +10,7 @@ import {
   Layer,
   Option,
   Ref,
+  Schema,
   Scope,
   Stream,
   SubscriptionRef
@@ -26,7 +27,7 @@ import { createEffectActor, send, waitFor } from "@xstate/effect"
 import { clientsMachine } from "@efftui/clients/views/list/machine.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { HeartbeatInterval } from "@efftui/server/events.ts"
-import { SessionRequestFailed } from "@efftui/session/error.ts"
+import { isSessionRequestFailed } from "@efftui/session/error.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -35,6 +36,8 @@ import { reported, span, startedAt } from "@efftui/tracer/fixtures.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import { remoteServices } from "./layer.ts"
 import { RemoteConnection, RemoteSession, RemoteTimings } from "./RemoteSession.ts"
+
+const isOutcomeUnknown = Schema.is(OutcomeUnknown)
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
@@ -159,7 +162,7 @@ it.live("a closed session fails reads and writes with a typed outcome and leaves
 
     for (const operation of [Effect.asVoid(writes.current), Effect.asVoid(writes.toggleServer(tuiConsumer))]) {
       const result = failure(yield* Effect.exit(operation))
-      expect(Option.isSome(result) && result.value instanceof SessionRequestFailed).toBe(true)
+      expect(Option.isSome(result) && isSessionRequestFailed(result.value)).toBe(true)
     }
 
     const state = yield* SubscriptionRef.changes(Context.get(context, RemoteSession).connection).pipe(
@@ -187,9 +190,13 @@ for (const fault of ["Refused", "TimedOut"] as const) {
         HttpClient.HttpClient.useSync((client) =>
           client.pipe(
             HttpClient.transform((effect, request) => {
-              if (!request.url.endsWith("/api/session")) return effect
+              if (!request.url.endsWith("/api/session")) {
+                return effect
+              }
 
-              if (fault === "TimedOut") return Effect.never
+              if (fault === "TimedOut") {
+                return Effect.never
+              }
 
               return client.execute(HttpClientRequest.basicAuth(request, "efftui", "wrong"))
             })
@@ -200,7 +207,7 @@ for (const fault of ["Refused", "TimedOut"] as const) {
       const context = yield* Layer.build(remote(session.endpoint, http))
       const result = failure(yield* Effect.exit(Context.get(context, SessionWrites).current))
 
-      expect(Option.isSome(result) && result.value instanceof SessionRequestFailed && result.value.reason).toBe(fault)
+      expect(Option.isSome(result) && isSessionRequestFailed(result.value) && result.value.reason).toBe(fault)
     })
   )
 }
@@ -242,7 +249,7 @@ commands.live("an unanswered debugger mutation is OutcomeUnknown and is never re
     const attached = yield* control.attach(checkoutUrl)
     const result = failure(yield* Effect.exit(control.pause(attached.attachmentGeneration)))
 
-    expect(Option.isSome(result) && result.value instanceof OutcomeUnknown).toBe(true)
+    expect(Option.isSome(result) && isOutcomeUnknown(result.value)).toBe(true)
     yield* Effect.sleep("200 millis")
     expect(yield* Ref.get(count)).toBe(1)
   })

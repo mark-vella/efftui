@@ -3,7 +3,8 @@ import { Array, DateTime, Option, Record } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 
 import { counter, frequency, gauge, summary } from "@efftui/testing/metrics-app.ts"
-import { type MetricHistory, noHistory, recordSnapshot, SamplesPerSeries, SeriesHistory } from "./history.ts"
+import { noHistory, recordSnapshot, SamplesPerSeries, SeriesHistory } from "./history.ts"
+import type { MetricHistory } from "./history.ts"
 import { seriesKey } from "./metric-view.ts"
 
 const at = (millis: number) => DateTime.makeUnsafe(millis)
@@ -186,7 +187,7 @@ describe("recordSnapshot", () => {
   test("a poll whose counter or gauge value is not finite adds no sample", () => {
     const history = polled([
       [0, snapshot(gauge("ratio", 1), counter("huge", 10n ** 400n))],
-      [500, snapshot(gauge("ratio", NaN), counter("huge", 10n ** 400n))],
+      [500, snapshot(gauge("ratio", Number.NaN), counter("huge", 10n ** 400n))],
       [1000, snapshot(gauge("ratio", 3), counter("huge", 10n ** 400n))]
     ])
 
@@ -207,7 +208,7 @@ describe("recordSnapshot", () => {
         snapshot(
           histogram("latency", [[10, 2]], { count: 2, sum: Infinity }),
           summary("query", [
-            [0.5, NaN],
+            [0.5, Number.NaN],
             [0.99, -Infinity]
           ])
         )

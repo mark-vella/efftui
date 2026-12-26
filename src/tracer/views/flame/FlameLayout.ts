@@ -2,15 +2,8 @@ import { Array, Number, Option } from "effect"
 
 import { shortDuration } from "@efftui/tracer/span-text.ts"
 import { cellWidth, displayText, midEllipsis, padEndToCells, takeCells } from "@efftui/ui/display-text.ts"
-import {
-  childNamed,
-  childSpace,
-  hasUnendedTime,
-  samePath,
-  startsWith,
-  type FlameNode,
-  type NamePath
-} from "./FlameGraph.ts"
+import { childNamed, childSpace, hasUnendedTime, samePath, startsWith } from "./FlameGraph.ts"
+import type { FlameNode, NamePath } from "./FlameGraph.ts"
 
 export type FlameBox = {
   readonly path: NamePath
@@ -53,11 +46,15 @@ export const boxRows = (frame: FlameFrame, window: RowWindow): ReadonlyArray<Rea
     const width = Number.round(right, 0) - column
     const depth = path.length
 
-    if (width < 1 || depth >= afterLastRow) return
+    if (width < 1 || depth >= afterLastRow) {
+      return
+    }
 
     const aboveZoom = depth < frame.zoom.length
 
-    if (depth >= window.first) rows[depth - window.first]?.push({ path, node, depth, column, width, aboveZoom })
+    if (depth >= window.first) {
+      rows[depth - window.first]?.push({ path, node, depth, column, width, aboveZoom })
+    }
 
     if (aboveZoom) {
       Array.get(frame.zoom, depth).pipe(
@@ -70,7 +67,9 @@ export const boxRows = (frame: FlameFrame, window: RowWindow): ReadonlyArray<Rea
 
     const space = childSpace(node)
 
-    if (space <= 0) return
+    if (space <= 0) {
+      return
+    }
 
     const scale = (right - left) / space
 
@@ -95,19 +94,29 @@ export const boxLabel = (node: FlameNode, cells: number): string => {
   const running = hasUnendedTime(node) ? "+" : ""
   const full = `${name} · ${shortDuration(node.total)}${running}`
 
-  if (cellWidth(full) <= cells) return padEndToCells(full, cells)
+  if (cellWidth(full) <= cells) {
+    return padEndToCells(full, cells)
+  }
 
-  if (cells < 3) return padEndToCells(takeCells(name, cells), cells)
+  if (cells < 3) {
+    return padEndToCells(takeCells(name, cells), cells)
+  }
 
   return padEndToCells(`${midEllipsis(name, cells - running.length)}${running}`, cells)
 }
 
 const fillOf = (box: FlameBox, selected: NamePath): BoxFill => {
-  if (samePath(box.path, selected)) return "selected"
+  if (samePath(box.path, selected)) {
+    return "selected"
+  }
 
-  if (box.aboveZoom) return "aboveZoom"
+  if (box.aboveZoom) {
+    return "aboveZoom"
+  }
 
-  if (box.depth < framedDepths) return "frame"
+  if (box.depth < framedDepths) {
+    return "frame"
+  }
 
   return box.node.failed > 0 ? "failed" : "box"
 }
@@ -120,7 +129,9 @@ const boxRuns = (box: FlameBox, selected: NamePath): ReadonlyArray<FlameRun> => 
   const marked = box.depth < framedDepths && box.node.failed > 0
   const mark: ReadonlyArray<FlameRun> = marked ? [{ text: failedMark, fill, ink: "error" }] : []
 
-  if (box.width === 1) return marked ? mark : [{ text: " ", fill, ink: "text" }]
+  if (box.width === 1) {
+    return marked ? mark : [{ text: " ", fill, ink: "text" }]
+  }
 
   const labelCells = box.width - 1 - mark.length
 

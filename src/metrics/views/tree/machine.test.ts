@@ -24,6 +24,20 @@ const copied = CommandRequest.match({
   Failed: () => Option.none()
 })
 
+const described = (id: string) =>
+  observedHistogram(
+    "b.latency",
+    [
+      [10, 2],
+      [20, 3]
+    ],
+    { count: 6, sum: 70 },
+    { route: "/a", method: "GET" },
+    {
+      description: id
+    }
+  )
+
 for (const { where, layer } of appLayers) {
   describe(where, () => {
     const it = testEffect(layer)
@@ -55,20 +69,6 @@ for (const { where, layer } of appLayers) {
         "the details cursor resets when the selected metric changes, and is kept through detail rows and new metrics",
         () =>
           Effect.gen(function* () {
-            const described = (id: string) =>
-              observedHistogram(
-                "b.latency",
-                [
-                  [10, 2],
-                  [20, 3]
-                ],
-                { count: 6, sum: 70 },
-                { route: "/a", method: "GET" },
-                {
-                  description: id
-                }
-              )
-
             const { metrics, app } = yield* startMetricsApp([counter("c.count", 1), described("Request time")])
 
             const copiedAtCursor = (events: ReadonlyArray<MetricsEvent>) =>

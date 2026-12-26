@@ -5,16 +5,8 @@ import { Array, Effect, FileSystem, Option } from "effect"
 import { act } from "react"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
-import {
-  colorsOf,
-  frameShowing,
-  nextFrame,
-  press,
-  pressInOneRead,
-  pressLeader,
-  startSession,
-  type Key
-} from "./app-session.ts"
+import { colorsOf, frameShowing, nextFrame, press, pressInOneRead, pressLeader, startSession } from "./app-session.ts"
+import type { Key } from "./app-session.ts"
 import { censusApp, emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"
 import { onDisk } from "./disk.ts"
 
@@ -46,7 +38,9 @@ const sameFrame = (a: Frame, b: Frame) => a.text === b.text && a.spans === b.spa
 const settlePasses = 600
 
 const settled = async (setup: TestRendererSetup, last = frameOf(setup), quiet = 0, pass = 0): Promise<Frame> => {
-  if (quiet === 2) return last
+  if (quiet === 2) {
+    return last
+  }
 
   expect(pass).toBeLessThan(settlePasses)
 
@@ -63,7 +57,9 @@ const recoloured = async (
   before: ReturnType<typeof colorsOf>,
   pass = 0
 ): Promise<void> => {
-  if (JSON.stringify(colorsOf(setup, text)) !== JSON.stringify(before)) return
+  if (JSON.stringify(colorsOf(setup, text)) !== JSON.stringify(before)) {
+    return
+  }
 
   expect(pass).toBeLessThan(settlePasses)
 
@@ -77,7 +73,9 @@ const frameShows = async (setup: TestRendererSetup, text: string) => {
 }
 
 const frameWithout = async (setup: TestRendererSetup, text: string, pass = 0): Promise<void> => {
-  if (!setup.captureCharFrame().includes(text)) return
+  if (!setup.captureCharFrame().includes(text)) {
+    return
+  }
 
   expect(pass).toBeLessThan(settlePasses * 2)
 
@@ -148,7 +146,9 @@ const notice = (name: string, run: Act, text: string): Step => ({
 const keys =
   (...pressed: ReadonlyArray<Key>): Act =>
   async (setup) => {
-    for (const key of pressed) await press(setup, key)
+    for (const key of pressed) {
+      await press(setup, key)
+    }
   }
 
 const shifted =
@@ -354,7 +354,9 @@ describe.skipIf(Option.isNone(censusDirectory))("frame census", () => {
 
           await writeFrame(directory, `${number}-${name}`, await settled(setup))
 
-          if (Option.isSome(expires)) await frameWithout(setup, expires.value)
+          if (Option.isSome(expires)) {
+            await frameWithout(setup, expires.value)
+          }
         }
       }, 120_000)
     }

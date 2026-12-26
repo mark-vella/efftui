@@ -4,7 +4,8 @@ import { Number, Option } from "effect"
 import { displayText, endEllipsis, firstLine, padEndToCells } from "@efftui/ui/display-text.ts"
 import { SafeSpan, SafeText } from "@efftui/ui/SafeText.tsx"
 import { useTheme } from "@efftui/ui/use-theme.ts"
-import { NodeSubject, type TreeRow } from "./tree.ts"
+import { NodeSubject } from "./tree.ts"
+import type { TreeRow } from "./tree.ts"
 
 const labelShare = 0.45
 
@@ -13,7 +14,9 @@ const fewestLabelCells = 12
 export const labelCells = (columns: number) => Math.floor(columns * labelShare)
 
 const glyph = (row: TreeRow) => {
-  if (!row.expandable) return " "
+  if (!row.expandable) {
+    return " "
+  }
 
   return row.expanded ? "▾" : "▸"
 }
@@ -21,7 +24,9 @@ const glyph = (row: TreeRow) => {
 const indentOf = (depth: number, cells: number) => {
   const most = Number.max(Math.floor((cells - fewestLabelCells) / 2), 0)
 
-  if (depth <= most) return "  ".repeat(depth)
+  if (depth <= most) {
+    return "  ".repeat(depth)
+  }
 
   const marker = `›${depth} `
 

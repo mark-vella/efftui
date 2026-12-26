@@ -16,9 +16,9 @@ import {
   PanelEvents,
   PanelFields,
   toggledNode,
-  withTree,
-  type PanelContext
+  withTree
 } from "@efftui/debug/panel.ts"
+import type { PanelContext } from "@efftui/debug/panel.ts"
 import {
   cursorRow,
   nested,
@@ -31,7 +31,8 @@ import {
   withLoaded
 } from "@efftui/debug/tree.ts"
 import type { TreeNode } from "@efftui/debug/tree.ts"
-import { FiberId, type FiberInfo } from "@efftui/debugger/EffectDebugger.ts"
+import { FiberId } from "@efftui/debugger/EffectDebugger.ts"
+import type { FiberInfo } from "@efftui/debugger/EffectDebugger.ts"
 import { fiberOf, fibersDetails, firstSeen } from "./pane.ts"
 
 const fiberLabel = (fiber: FiberInfo) =>

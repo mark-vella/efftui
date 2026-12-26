@@ -1,6 +1,7 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import { createEffectActor, setupEffect } from "@xstate/effect"
+import type { Pull } from "effect"
 import {
   Array,
   Context,
@@ -16,19 +17,19 @@ import {
   Match,
   Number,
   Option,
-  Pull,
   Ref,
   Schedule,
-  type Scope,
   Schema,
   Sink,
   Stream
 } from "effect"
+import type { Scope } from "effect"
 import { Sse } from "effect/encoding"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 
-import { SessionEvent, type SpansRevision } from "@efftui/server/Api.ts"
+import { SessionEvent } from "@efftui/server/Api.ts"
+import type { SpansRevision } from "@efftui/server/Api.ts"
 import { subscribe } from "@efftui/server/events.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
@@ -158,7 +159,9 @@ const virtualDelay = Effect.fnUntraced(function* <R>(
   const by = Duration.toMillis(stepBy)
 
   for (const index of Array.range(0, limitMillis / by)) {
-    if (yield* withinReal(condition, realWaitPerStep)) return Option.some(index * by)
+    if (yield* withinReal(condition, realWaitPerStep)) {
+      return Option.some(index * by)
+    }
 
     yield* TestClock.adjust(stepBy)
   }
@@ -172,7 +175,7 @@ const reached = Effect.fnUntraced(function* <R>(
   condition: Effect.Effect<boolean, never, R>,
   what: string
 ): Effect.fn.Return<void, never, R> {
-  expect(Option.isSome(yield* virtualDelay(condition, 2_000, setupStep)), `${what} within 2 virtual s`).toBe(true)
+  expect(Option.isSome(yield* virtualDelay(condition, 2000, setupStep)), `${what} within 2 virtual s`).toBe(true)
 })
 
 const sessionSpans = Probe.useSync(({ session }) => Context.get(session, SpanStore))
@@ -351,7 +354,7 @@ const invalidationBytes = Effect.fnUntraced(function* (trace: ReadonlyArray<Span
 
 const byteGrowth = 1.25
 
-const invalidationCleanBytes = 2_967
+const invalidationCleanBytes = 2967
 
 const fullTreeCleanBytes = 503_541
 
@@ -370,7 +373,7 @@ const viewMachine = setupEffect({
 
 const busyStream = Array.map(Array.range(0, 20), (index) => ({ spanId: `busy-${index}`, at: index * 50 }))
 
-const busyWindowMillis = 1_000
+const busyWindowMillis = 1000
 
 type Seen = { readonly spanId: string; readonly delay: Option.Option<number> }
 
@@ -393,17 +396,22 @@ const busyDelays = Effect.fnUntraced(function* (shown: (spanId: string) => Effec
     yield* withinReal(
       Effect.map(
         Effect.forEach(pending, ({ spanId }) => shown(spanId)),
-        Array.every((shown: boolean) => shown)
+        Array.every(Boolean)
       ),
       realWaitPerBusyStep
     )
 
     for (const { spanId, at } of pending) {
-      if (yield* shown(spanId)) seen.push({ spanId, delay: Option.some(millis - at) })
-      else if (millis - at >= ceiling) return [...seen, { spanId, delay: Option.none() }]
+      if (yield* shown(spanId)) {
+        seen.push({ spanId, delay: Option.some(millis - at) })
+      } else if (millis - at >= ceiling) {
+        return [...seen, { spanId, delay: Option.none() }]
+      }
     }
 
-    if (seen.length === busyStream.length) return seen
+    if (seen.length === busyStream.length) {
+      return seen
+    }
 
     yield* TestClock.adjust(step)
   }
@@ -505,7 +513,9 @@ describe("remote TUI responsiveness gate", () => {
             )
           )
 
-          if (millis < busyWindowMillis) yield* TestClock.adjust(step)
+          if (millis < busyWindowMillis) {
+            yield* TestClock.adjust(step)
+          }
         }
 
         yield* Effect.flatMap(sessionSpans, (spans) => Effect.orDie(spans.reset))

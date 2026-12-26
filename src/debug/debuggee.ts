@@ -3,12 +3,11 @@ import { Effect, Equivalence, Option, Schema, Stream } from "effect"
 
 import {
   AttachmentGeneration,
-  type Captured,
   DebugAuthority,
   DebuggerState,
-  type DebuggerStatus,
   PauseGeneration
 } from "@efftui/debugger/DebugAuthority.ts"
+import type { Captured, DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { asDebugProblem } from "./problem.ts"
 import type { DebugFailure } from "./problem.ts"

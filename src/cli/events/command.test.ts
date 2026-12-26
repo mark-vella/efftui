@@ -1,17 +1,7 @@
 import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import {
-  type Cause,
-  Duration,
-  Effect,
-  FileSystem,
-  Layer,
-  Path,
-  type PlatformError,
-  Queue,
-  Schema,
-  Stream
-} from "effect"
+import { Duration, Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from "effect"
+import type { Cause, PlatformError } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import { isWithin } from "@efftui/session/path.ts"
@@ -58,6 +48,9 @@ const efftui = Effect.fnUntraced(function* (
     })
   )
 })
+
+const firstLine = <E>(output: Stream.Stream<Uint8Array, E>) =>
+  output.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead, Effect.flatMap(Effect.fromOption))
 
 describe("efftui events", () => {
   it.live(
@@ -118,9 +111,6 @@ describe("efftui events", () => {
         const cwd = yield* fs.realPath(sibling)
 
         expect(isWithin(path, sessionCwd, cwd)).toBe(false)
-
-        const firstLine = <E>(output: Stream.Stream<Uint8Array, E>) =>
-          output.pipe(Stream.decodeText(), Stream.splitLines, Stream.runHead, Effect.flatMap(Effect.fromOption))
 
         yield* inSession(
           Effect.gen(function* () {

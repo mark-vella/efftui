@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test"
 import { Array, Number, Option } from "effect"
 
-import { initialPanel, type PanelContext, type PanelPhase } from "@efftui/debug/panel.ts"
-import { CurrentFiber, PauseNotice, type DebugFacts } from "@efftui/debug/pause.ts"
+import { initialPanel } from "@efftui/debug/panel.ts"
+import type { PanelContext, PanelPhase } from "@efftui/debug/panel.ts"
+import { CurrentFiber, PauseNotice } from "@efftui/debug/pause.ts"
+import type { DebugFacts } from "@efftui/debug/pause.ts"
 import { breakpointsDetails } from "@efftui/debug/views/breakpoints/pane.ts"
 import { contextDetails } from "@efftui/debug/views/context/pane.ts"
 import { fibersDetails } from "@efftui/debug/views/fibers/pane.ts"
 import { spanStackDetails } from "@efftui/debug/views/stack/pane.ts"
 import * as DebugTree from "@efftui/debug/tree.ts"
-import { FiberId, RemoteObjectId, type FiberRecord } from "@efftui/debugger/EffectDebugger.ts"
+import { FiberId, RemoteObjectId } from "@efftui/debugger/EffectDebugger.ts"
+import type { FiberRecord } from "@efftui/debugger/EffectDebugger.ts"
 import { flameDetails } from "@efftui/tracer/views/flame/details.ts"
 import { flameGraph } from "@efftui/tracer/views/flame/FlameGraph.ts"
 import { cellDetails, noCellDetails } from "@efftui/tracer/views/heatmap/details.ts"
@@ -38,7 +41,8 @@ import { DateTime, Duration, Record } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 import * as Details from "./details.ts"
 import { cellWidth, displayText } from "./display-text.ts"
-import { detailsArea, split, type DetailsKind } from "./layout-budget.ts"
+import { detailsArea, split } from "./layout-budget.ts"
+import type { DetailsKind } from "./layout-budget.ts"
 
 const treeOf = (messages: ReadonlyArray<SpanTree.Telemetry>) => Array.reduce(messages, SpanTree.empty, ingestReported)
 
@@ -174,7 +178,7 @@ const fiberRecord = (id: number, current: boolean): FiberRecord => ({
   interruptible: id % 2 === 0,
   interrupted: id > 10,
   children: [FiberId.make(id + 1)],
-  firstSeenAt: DateTime.makeUnsafe(id * 1_000),
+  firstSeenAt: DateTime.makeUnsafe(id * 1000),
   seenFor: Duration.millis(id * 37),
   span: Option.some(`span.${id}`),
   location: Option.some({ ...at, line: id })
@@ -378,16 +382,16 @@ type Case = {
 const cases: ReadonlyArray<Case> = [
   {
     name: "a heatmap cell with spans",
-    views: [busiestCell(ended("cache.hit", [1_000, 1_000, 40_000_000])), busiestCell(ended("db.query", [5, 9_000_000]))]
+    views: [busiestCell(ended("cache.hit", [1000, 1000, 40_000_000])), busiestCell(ended("db.query", [5, 9_000_000]))]
   },
   {
     name: "an empty heatmap cell",
-    views: [emptyCell(ended("cache.hit", [1_000, 40_000_000])), emptyCell(ended("db.query", [7, 9_000_000, 30]))]
+    views: [emptyCell(ended("cache.hit", [1000, 40_000_000])), emptyCell(ended("db.query", [7, 9_000_000, 30]))]
   },
   { name: "no heatmap cell", views: [noCellDetails, noCellDetails] },
   {
     name: "an operation with positive durations",
-    views: [firstOperation(ended("step", [10, 10, 100])), firstOperation(ended("render", [20, 300, 5_000, 7]))]
+    views: [firstOperation(ended("step", [10, 10, 100])), firstOperation(ended("render", [20, 300, 5000, 7]))]
   },
   {
     name: "an operation with durations of 0 or less",
@@ -407,7 +411,7 @@ const cases: ReadonlyArray<Case> = [
   { name: "no operation", views: [noOperationDetails, noOperationDetails] },
   {
     name: "a span compared with positive durations",
-    views: [spanOf(ended("step", [10, 10, 100]), "step-0"), spanOf(ended("render", [20, 300, 5_000]), "render-1")]
+    views: [spanOf(ended("step", [10, 10, 100]), "step-0"), spanOf(ended("render", [20, 300, 5000]), "render-1")]
   },
   {
     name: "a span compared with durations of 0 or less",
@@ -429,15 +433,15 @@ const cases: ReadonlyArray<Case> = [
   },
   {
     name: "a running span",
-    views: [spanOf(running("busy", 1), "busy-0", 2_000_000n), spanOf(running("idle", 2), "idle-1", 9_000n)]
+    views: [spanOf(running("busy", 1), "busy-0", 2_000_000n), spanOf(running("idle", 2), "idle-1", 9000n)]
   },
   {
     name: "a span last seen running",
-    views: [spanOf(lastSeen("busy", 1), "busy-0", 9_000_000n), spanOf(lastSeen("idle", 2), "idle-1", 7_000n)]
+    views: [spanOf(lastSeen("busy", 1), "busy-0", 9_000_000n), spanOf(lastSeen("idle", 2), "idle-1", 7000n)]
   },
   {
     name: "a waterfall span last seen running",
-    views: [waterfallSpanOf(lastSeen("busy", 1), "busy-0"), waterfallSpanOf(lastSeen("idle", 2), "idle-1", 9_000n)]
+    views: [waterfallSpanOf(lastSeen("busy", 1), "busy-0"), waterfallSpanOf(lastSeen("idle", 2), "idle-1", 9000n)]
   },
   {
     name: "an operation with spans last seen running",
@@ -453,7 +457,7 @@ const cases: ReadonlyArray<Case> = [
     name: "a waterfall span with its timing",
     views: [
       waterfallSpanOf(ended("step", [10, 10, 100]), "step-0"),
-      waterfallSpanOf(running("idle", 2), "idle-1", 9_000n)
+      waterfallSpanOf(running("idle", 2), "idle-1", 9000n)
     ]
   },
   {

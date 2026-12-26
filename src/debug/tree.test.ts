@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test"
 import { Array } from "effect"
 
-import { RemoteValue, type Variable } from "@efftui/debugger/EffectDebugger.ts"
+import { RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
+import type { Variable } from "@efftui/debugger/EffectDebugger.ts"
 import { variableNodes } from "./tree.ts"
 
 const variable = (name: string): Variable => ({ name, value: RemoteValue.Primitive({ display: `VALUE-${name}` }) })
 
 const hostileNames = ["\ud800", "\udc00", "\ud83d", "\ude00", "😀", "�", "a/b", "a#2", "1:a/1:b", "a", "a", "b"]
+
+const keyOf = (names: ReadonlyArray<string>, at: number) =>
+  variableNodes("context", Array.map(names, variable))[at]?.key
 
 describe("variable identity", () => {
   test("keeps every inspector name whole and tells each variable apart, nested ones included", () => {
@@ -32,9 +36,6 @@ describe("variable identity", () => {
   })
 
   test("follows a variable through a reorder and gives the second of a name its own identity", () => {
-    const keyOf = (names: ReadonlyArray<string>, at: number) =>
-      variableNodes("context", Array.map(names, variable))[at]?.key
-
     expect(keyOf(["\ud800", "\udc00"], 0)).toBe(keyOf(["\udc00", "\ud800"], 1))
     expect(keyOf(["a", "a", "b"], 1)).toBe(keyOf(["b", "a", "a"], 2))
     expect(keyOf(["a", "a", "b"], 1)).not.toBe(keyOf(["a", "a", "b"], 0))

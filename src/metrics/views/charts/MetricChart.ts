@@ -1,31 +1,27 @@
-import { Array, Data, DateTime, Duration, Number, Option, Order, String } from "effect"
+import { Array, Data, DateTime, Duration, Number, Option, Order, pipe, String } from "effect"
 
+import { SeriesHistory } from "@efftui/metrics/history.ts"
+import type { ObservationsSample, Quantile, QuantilesSample, Sample } from "@efftui/metrics/history.ts"
 import {
-  type ObservationsSample,
-  type Quantile,
-  type QuantilesSample,
-  type Sample,
-  SeriesHistory
-} from "@efftui/metrics/history.ts"
-import {
-  type Bucket,
   bucketLabelIn,
   compactFormatFor,
   formatCompactNumber,
   formatNumber,
-  type MetricView,
   middleQuantileIndex,
-  type Notation,
   quantileLabel,
   RankBucket,
   rankBucket,
   RankQuantiles,
   roundedBoundsNote
 } from "@efftui/metrics/metric-view.ts"
+import type { Bucket, MetricView, Notation } from "@efftui/metrics/metric-view.ts"
 import { spanText, segmentsFit } from "@efftui/metrics/text.ts"
-import { type Ink, type Row, run } from "@efftui/metrics/Run.ts"
-import { barChart, type Bar, type BarLabels, wholeLabelsFit } from "./BarChart.ts"
-import { type ChartSize, lineChart } from "./LineChart.ts"
+import { run } from "@efftui/metrics/Run.ts"
+import type { Ink, Row } from "@efftui/metrics/Run.ts"
+import { barChart, wholeLabelsFit } from "./BarChart.ts"
+import type { Bar, BarLabels } from "./BarChart.ts"
+import { lineChart } from "./LineChart.ts"
+import type { ChartSize } from "./LineChart.ts"
 
 export type Point = {
   readonly at: DateTime.Utc
@@ -43,8 +39,11 @@ const quotientAt = (at: DateTime.Utc, dividend: number, divisor: number): Readon
 
 /** The change per second between each two polls, leaving out polls at the same time and rates that are not finite. */
 export const ratesPerSecond = (samples: ReadonlyArray<Sample>): ReadonlyArray<Point> =>
-  Array.flatMap(Array.window(samples, 2), ([earlier, later]) =>
-    quotientAt(later.at, later.value - earlier.value, secondsBetween(earlier.at, later.at))
+  pipe(
+    Array.window(samples, 2),
+    Array.flatMap(([earlier, later]) =>
+      quotientAt(later.at, later.value - earlier.value, secondsBetween(earlier.at, later.at))
+    )
   )
 
 export const meanWithinRange = (values: Array.NonEmptyReadonlyArray<number>) =>
@@ -55,8 +54,9 @@ export const meanWithinRange = (values: Array.NonEmptyReadonlyArray<number>) =>
 
 /** The mean of the observations made between each two polls, leaving out polls with none and means that are not finite. */
 export const meansPerPoll = (samples: ReadonlyArray<ObservationsSample>): ReadonlyArray<Point> =>
-  Array.flatMap(Array.window(samples, 2), ([earlier, later]) =>
-    quotientAt(later.at, later.sum - earlier.sum, later.count - earlier.count)
+  pipe(
+    Array.window(samples, 2),
+    Array.flatMap(([earlier, later]) => quotientAt(later.at, later.sum - earlier.sum, later.count - earlier.count))
   )
 
 const quantilePoints = (samples: ReadonlyArray<QuantilesSample>, index: number): ReadonlyArray<Point> =>
@@ -190,7 +190,9 @@ const byTime = Order.mapInput(DateTime.Order, (point: Point) => point.at)
 const agoText = (reference: Option.Option<DateTime.Utc>, newest: DateTime.Utc, at: DateTime.Utc) => {
   const from = Option.getOrElse(reference, () => newest)
 
-  if (DateTime.Equivalence(from, at)) return Option.isSome(reference) ? "last poll" : "newest"
+  if (DateTime.Equivalence(from, at)) {
+    return Option.isSome(reference) ? "last poll" : "newest"
+  }
 
   return `−${spanText(DateTime.distance(at, from))}`
 }
@@ -200,9 +202,13 @@ const axisLabels = (labelColumns: number, plotColumns: number, oldestColumn: num
   const start = Number.clamp(oldestColumn, { minimum: 0, maximum: Number.max(room - left.length - 1, 0) })
 
   const labels = () => {
-    if (room - start - left.length >= 1) return `${String.padEnd(room)(`${" ".repeat(start)}${left}`)}${right}`
+    if (room - start - left.length >= 1) {
+      return `${String.padEnd(room)(`${" ".repeat(start)}${left}`)}${right}`
+    }
 
-    if (room >= 0) return String.padStart(plotColumns)(right)
+    if (room >= 0) {
+      return String.padStart(plotColumns)(right)
+    }
 
     return left.length <= plotColumns ? left : ""
   }

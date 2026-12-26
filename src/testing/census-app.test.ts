@@ -4,7 +4,8 @@ import { createActorAtoms } from "@xstate/effect/atom"
 import { Clock, DateTime, Duration, Effect, Layer, Schema } from "effect"
 import { AtomRegistry } from "effect/reactivity"
 
-import { appLayerOn, appRuntime, runAppOn, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn, appRuntime, runAppOn } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { nowAtom } from "@efftui/clients/views/list/atoms.ts"
 import { emptyCensusApp, freezeSystemTime, frozenClock, thawSystemTime } from "./census-app.ts"
 import { it } from "./effect-test.ts"
@@ -97,7 +98,7 @@ describe("the census clock", () => {
     Effect.gen(function* () {
       const [now] = yield* readingOn(appLayerOn(0).pipe(Layer.provide(frozenClock)))
 
-      expect(globalThis.Number(now)).toBeGreaterThan(1789999200000)
+      expect(globalThis.Number(now)).toBeGreaterThan(1_789_999_200_000)
     })
   )
 
@@ -105,13 +106,13 @@ describe("the census clock", () => {
     Effect.gen(function* () {
       yield* Effect.acquireRelease(Effect.sync(freezeSystemTime), () => Effect.sync(thawSystemTime))
 
-      expect(yield* nowOn(emptyCensusApp)).toBe(1789999200000)
+      expect(yield* nowOn(emptyCensusApp)).toBe(1_789_999_200_000)
     })
   )
 
   it.live("the Clients' time runs outside the app runtime, so the census clock alone leaves it on the live time", () =>
     Effect.gen(function* () {
-      expect(yield* nowOn(emptyCensusApp)).toBeGreaterThan(1789999200000)
+      expect(yield* nowOn(emptyCensusApp)).toBeGreaterThan(1_789_999_200_000)
     })
   )
 })

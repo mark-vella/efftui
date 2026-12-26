@@ -1,7 +1,8 @@
 import { Array, DateTime, Duration, Number, Option, Order } from "effect"
 
 import { cellWidth } from "@efftui/ui/display-text.ts"
-import { formatCompactNumber, formatNumber, type Format, type MetricRow } from "./metric-view.ts"
+import { formatCompactNumber, formatNumber } from "./metric-view.ts"
+import type { Format, MetricRow } from "./metric-view.ts"
 
 export const clockTime = DateTime.formatLocal({
   hour: "2-digit",
@@ -15,13 +16,19 @@ const tenths = (seconds: number) => `${Math.round(seconds * 10) / 10}`
 export const spanText = (span: Duration.Duration) => {
   const seconds = Duration.toSeconds(span)
 
-  if (seconds < 10) return `${tenths(seconds)}s`
+  if (seconds < 10) {
+    return `${tenths(seconds)}s`
+  }
 
-  if (seconds < 60) return `${Math.round(seconds)}s`
+  if (seconds < 60) {
+    return `${Math.round(seconds)}s`
+  }
 
   const minutes = Math.floor(seconds / 60)
 
-  if (minutes < 60) return `${minutes}m ${Math.round(seconds - minutes * 60)}s`
+  if (minutes < 60) {
+    return `${minutes}m ${Math.round(seconds - minutes * 60)}s`
+  }
 
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
@@ -102,7 +109,9 @@ export const inBothForms = (text: (format: Format) => string) =>
 const ellipsis = "…"
 
 export const wordsWithin = (text: string, cells: number) => {
-  if (cellWidth(text) <= cells) return text
+  if (cellWidth(text) <= cells) {
+    return text
+  }
 
   const words = text.split(" ")
   const counts = words.length < 2 ? [] : Array.reverse(Array.range(1, words.length - 1))

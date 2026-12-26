@@ -2,7 +2,6 @@ import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
-  type Cause,
   DateTime,
   Deferred,
   Duration,
@@ -16,34 +15,31 @@ import {
   Scope,
   Stream
 } from "effect"
+import type { Cause } from "effect"
 import { TestClock } from "effect/testing"
 
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import {
   AttachmentGeneration,
-  type AuthorityId,
-  type Consumer,
   DebuggerChange,
   DebuggerState,
   DebuggerStatus,
-  type DebuggerUpdate,
   DetachReason,
   LeaseGeneration,
   LeaseHeld,
-  type LeaseToken,
   PauseGeneration
 } from "@efftui/debugger/domain.ts"
+import type { AuthorityId, Consumer, DebuggerUpdate, LeaseToken } from "@efftui/debugger/domain.ts"
 import {
   DebuggeeState,
   DebuggerAlreadyAttached,
-  type DebugSession,
-  type FiberId,
   FiberNotFound,
   ForeignInstrumentation,
   InstrumentationConflict,
   InstrumentationFailed
 } from "@efftui/debugger/EffectDebugger.ts"
+import type { DebugSession, FiberId } from "@efftui/debugger/EffectDebugger.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { InspectorDisconnected, InspectorError, InspectorTimedOut } from "@efftui/debugger/InspectorClient.ts"
 import type { SessionEvent } from "@efftui/server/Api.ts"
@@ -98,7 +94,7 @@ const send = Effect.fnUntraced(function* (
   return { status, body }
 })
 
-const at = '"at":"\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"'
+const at = String.raw`"at":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"`
 
 const leaseEnd = (holder: Consumer, reason: string) =>
   new RegExp(

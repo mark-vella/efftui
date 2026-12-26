@@ -1,14 +1,19 @@
 import { Array, Match, Number, Option, String } from "effect"
 
 import type { Copyable } from "@efftui/commands/selection.ts"
-import { locationLabel, shortLocationLabel, type SourceLocation } from "@efftui/editor/SourceLocation.ts"
-import { CommandMap, type CommandId } from "@efftui/keymap/keybind.ts"
+import { locationLabel, shortLocationLabel } from "@efftui/editor/SourceLocation.ts"
+import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
+import { CommandMap } from "@efftui/keymap/keybind.ts"
+import type { CommandId } from "@efftui/keymap/keybind.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { cellWidth, firstLine, startEllipsis, wrapCells, wrapPhrases, wrapWords } from "@efftui/ui/display-text.ts"
-import { detailsColumns, type PanelContext, type PanelPhase } from "./panel.ts"
-import { CurrentFiber, type DebugFacts, fiberName, isSessionless, PauseNotice } from "./pause.ts"
+import { detailsColumns } from "./panel.ts"
+import type { PanelContext, PanelPhase } from "./panel.ts"
+import { CurrentFiber, fiberName, isSessionless, PauseNotice } from "./pause.ts"
+import type { DebugFacts } from "./pause.ts"
 import type { Remedy } from "./problem.ts"
-import { cursorPath, type TreeRow } from "./tree.ts"
+import { cursorPath } from "./tree.ts"
+import type { TreeRow } from "./tree.ts"
 
 export type DetailLine = Details.DetailLine
 

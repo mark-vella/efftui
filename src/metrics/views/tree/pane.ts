@@ -2,25 +2,14 @@ import { Array, Number, Option, Record } from "effect"
 
 import type { ClientInfo } from "@efftui/devtools/domain.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
-import {
-  type MetricsFacts,
-  polledClient,
-  pollingSummary,
-  type PollingSummary,
-  rowsOf,
-  selectedView,
-  treeSplit
-} from "@efftui/metrics/facts.ts"
+import { polledClient, pollingSummary, rowsOf, selectedView, treeSplit } from "@efftui/metrics/facts.ts"
+import type { MetricsFacts, PollingSummary } from "@efftui/metrics/facts.ts"
 import { SeriesHistory } from "@efftui/metrics/history.ts"
 import {
   bucketLabelIn,
-  type DetailRow,
-  type Format,
   formatCompactNumber,
   formatNumber,
   LabelForm,
-  type MetricView,
-  type Notation,
   quantileLabel,
   RankBucket,
   rankBucket,
@@ -28,9 +17,12 @@ import {
   roundedBoundsNote,
   typeGlyphs
 } from "@efftui/metrics/metric-view.ts"
+import type { DetailRow, Format, MetricView, Notation } from "@efftui/metrics/metric-view.ts"
 import { intervalText, lastPollText } from "@efftui/metrics/provenance.ts"
-import { type Row, run } from "@efftui/metrics/Run.ts"
-import { plainName, sharedIdNames, type SharedIdNames } from "@efftui/metrics/series-names.ts"
+import { run } from "@efftui/metrics/Run.ts"
+import type { Row } from "@efftui/metrics/Run.ts"
+import { plainName, sharedIdNames } from "@efftui/metrics/series-names.ts"
+import type { SharedIdNames } from "@efftui/metrics/series-names.ts"
 import {
   inBothForms,
   lineWholeOr,
@@ -42,11 +34,14 @@ import {
 import { cursorIndex, TreeRow } from "@efftui/metrics/tree.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { cellWidth, displayText, endEllipsis, padEndToCells } from "@efftui/ui/display-text.ts"
-import { detailsArea, inside, metricRows, type Split } from "@efftui/ui/layout-budget.ts"
+import { detailsArea, inside, metricRows } from "@efftui/ui/layout-budget.ts"
+import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
 
 const markerOf = (expandable: boolean, expanded: boolean) => {
-  if (!expandable) return "·"
+  if (!expandable) {
+    return "·"
+  }
 
   return expanded ? "▾" : "▸"
 }

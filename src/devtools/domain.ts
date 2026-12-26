@@ -1,4 +1,5 @@
-import { type Cause, Data, identity, pipe, Schema, SchemaTransformation, String } from "effect"
+import { Data, identity, pipe, Schema, SchemaTransformation, String } from "effect"
+import type { Cause } from "effect"
 import { DevToolsSchema } from "effect/devtools"
 import type { SocketServer } from "effect/socket"
 

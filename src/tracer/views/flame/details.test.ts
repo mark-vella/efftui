@@ -72,7 +72,7 @@ const lineText = Details.DetailLine.$match({
   Blank: () => ""
 })
 
-const compact = (text: string) => text.replace(/(\S) {2,}/g, "$1  ").trimEnd()
+const compact = (text: string) => text.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
 
 const shown = (path: ReadonlyArray<string>, columns = 78) =>
   Array.map(flameDetails(mixed, allTraces, flameGraph(mixed, allTraces, now).root, path, columns).full, (line) =>

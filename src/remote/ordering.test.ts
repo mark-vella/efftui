@@ -1,7 +1,8 @@
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
-import { DebuggerState, type DebuggerUpdate, LeaseToken } from "@efftui/debugger/domain.ts"
+import { DebuggerState, LeaseToken } from "@efftui/debugger/domain.ts"
+import type { DebuggerUpdate } from "@efftui/debugger/domain.ts"
 import { checkoutSession, checkoutUrl } from "@efftui/testing/debug-session.ts"
 import { Array } from "effect"
 import { BunCrypto, BunServices } from "@effect/platform-bun"
@@ -56,7 +57,9 @@ const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<Debug
       HttpClient.transform(client, (response, request) =>
         response.pipe(
           Effect.map((source) => {
-            if (!request.url.endsWith("/api/events")) return source
+            if (!request.url.endsWith("/api/events")) {
+              return source
+            }
 
             const incoming = source.stream.pipe(
               Stream.decodeText,
@@ -107,9 +110,14 @@ const controlledWith = Effect.fnUntraced(function* (authority: Layer.Layer<Debug
   yield* clients.start(0)
   const status = yield* first(clients.status, ServerStatus.$is("Listening"))
 
-  if (!ServerStatus.$is("Listening")(status)) return yield* Effect.die("Missing listening port")
+  if (!ServerStatus.$is("Listening")(status)) {
+    return yield* Effect.die("Missing listening port")
+  }
 
-  for (const name of ["first", "second", "third"]) yield* connectMetricsApp(status.port, [counter(name, 42)], { name })
+  for (const name of ["first", "second", "third"]) {
+    yield* connectMetricsApp(status.port, [counter(name, 42)], { name })
+  }
+
   yield* first(clients.clients, (view) => view.clients.length === 3)
   yield* first(Context.get(session, MetricsPoller).changes, ({ frame }) => frameViews(frame).length === 1)
 

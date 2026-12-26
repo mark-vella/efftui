@@ -13,12 +13,11 @@ import {
   paneDetails,
   prose,
   shortLocation,
-  valueDetails,
-  type PaneText,
-  type RowDetails,
-  type SelectedPath
+  valueDetails
 } from "@efftui/debug/details.ts"
-import { panelPane, type DetailsOf } from "@efftui/debug/panel.ts"
+import type { PaneText, RowDetails, SelectedPath } from "@efftui/debug/details.ts"
+import { panelPane } from "@efftui/debug/panel.ts"
+import type { DetailsOf } from "@efftui/debug/panel.ts"
 import { knownChildren, NodeSubject } from "@efftui/debug/tree.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"

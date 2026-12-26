@@ -1,6 +1,7 @@
 import { Array, BigInt, Data, Duration, Exit, Function, HashSet, Number, Option } from "effect"
 
-import { eighthsPerCell, type Bar, type CellOffset, type Cells } from "@efftui/tracer/bars.ts"
+import { eighthsPerCell } from "@efftui/tracer/bars.ts"
+import type { Bar, CellOffset, Cells } from "@efftui/tracer/bars.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
@@ -146,7 +147,9 @@ const subtrees = new WeakMap<SpanTree.SpanNode, Subtree>()
 const subtreeOf = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode): Subtree => {
   const built = subtrees.get(node)
 
-  if (built !== undefined) return built
+  if (built !== undefined) {
+    return built
+  }
 
   const facts = factsOf(node)
   const children = subtreesOf(tree, node.children)
@@ -194,7 +197,9 @@ const orderOf = Function.memoize((tree: SpanTree.SpanTree) =>
 
         order.push({ node, depth, isExpanded })
 
-        if (isExpanded) children.forEach((child) => visit(child, depth + 1))
+        if (isExpanded) {
+          children.forEach((child) => visit(child, depth + 1))
+        }
       }
 
       spansOf(tree)(scope).roots.forEach((root) => visit(root, 0))

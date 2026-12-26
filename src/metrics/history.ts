@@ -1,4 +1,5 @@
-import { Array, Data, DateTime, Match, Number, Option, Order, Record, Schema } from "effect"
+import type { DateTime } from "effect"
+import { Array, Data, Match, Number, Option, Order, Record, Schema } from "effect"
 import type { DevToolsSchema } from "effect/devtools"
 
 import { Bucket, bucketsOf, seriesKey } from "./metric-view.ts"

@@ -1,4 +1,5 @@
-import { Effect, Path, Record, Stream } from "effect"
+import type { Record } from "effect"
+import { Effect, Path, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 const decodeText = <E>(output: Stream.Stream<Uint8Array, E>) => output.pipe(Stream.decodeText(), Stream.mkString)

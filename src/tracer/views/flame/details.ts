@@ -6,7 +6,8 @@ import { shortDuration } from "@efftui/tracer/span-text.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { endEllipsis, padEndToCells, padStartToCells, plural } from "@efftui/ui/display-text.ts"
-import { childSpace, hasUnendedTime, isConcurrent, nodeAt, type FlameNode, type NamePath } from "./FlameGraph.ts"
+import { childSpace, hasUnendedTime, isConcurrent, nodeAt } from "./FlameGraph.ts"
+import type { FlameNode, NamePath } from "./FlameGraph.ts"
 
 type Column = {
   readonly heading: string

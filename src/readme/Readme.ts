@@ -1,12 +1,15 @@
-import { Array, Context, Effect, FileSystem, Layer, Path, type PlatformError, String } from "effect"
+import { Array, Context, Effect, FileSystem, Layer, Path, String } from "effect"
+import type { PlatformError } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { Chromium } from "./Chromium.ts"
-import { type BrowserFailed, CommandFailed, type SceneTimedOut, type ThemeNotShown } from "./error.ts"
+import { CommandFailed } from "./error.ts"
+import type { BrowserFailed, SceneTimedOut, ThemeNotShown } from "./error.ts"
 import { concatList, framePage } from "./frame-page.ts"
 import { run } from "./process.ts"
-import { heroTour, type Shot, themeScene, themeStill } from "./scenes.ts"
+import { heroTour, themeScene, themeStill } from "./scenes.ts"
+import type { Shot } from "./scenes.ts"
 import { openStage } from "./Stage.ts"
 import { wordmarkPalettes, wordmarkSvg } from "./wordmark.ts"
 
@@ -84,8 +87,23 @@ const make = Effect.fnUntraced(function* (root: string) {
 
       yield* run(
         ChildProcess.make("ffmpeg", [
-          ...["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list],
-          ...["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv444p", "-r", "30", "-c:v", "libx264", "-crf", "12"],
+          "-y",
+          "-loglevel",
+          "error",
+          "-f",
+          "concat",
+          "-safe",
+          "0",
+          "-i",
+          list,
+          "-vf",
+          "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv444p",
+          "-r",
+          "30",
+          "-c:v",
+          "libx264",
+          "-crf",
+          "12",
           video
         ]),
         "ffmpeg video"
@@ -93,7 +111,11 @@ const make = Effect.fnUntraced(function* (root: string) {
 
       yield* run(
         ChildProcess.make("ffmpeg", [
-          ...["-y", "-loglevel", "error", "-i", video],
+          "-y",
+          "-loglevel",
+          "error",
+          "-i",
+          video,
           "-vf",
           `fps=10,scale=${gifWidth}:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none`,
           gif

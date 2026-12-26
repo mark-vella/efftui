@@ -4,7 +4,8 @@ import { Array, Deferred, Effect, Layer, Logger, Option, Ref } from "effect"
 import type { SnapshotFrom } from "xstate"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { RemoteValue, type Variable } from "@efftui/debugger/EffectDebugger.ts"
+import { RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
+import type { Variable } from "@efftui/debugger/EffectDebugger.ts"
 import { detailsCopy } from "@efftui/debug/panel.ts"
 import { CurrentFiber, PauseNotice } from "@efftui/debug/pause.ts"
 import { cursorRow } from "@efftui/debug/tree.ts"
@@ -37,12 +38,12 @@ const seen = (snapshot: SnapshotFrom<typeof fibersPanelMachine>) => ({
 })
 
 for (const { where, through } of debugLayers) {
-  describe(where, () => {
-    const attachedTo = (
-      session: Parameters<typeof attachedThrough>[0],
-      debugging?: Parameters<typeof attachedThrough>[1]
-    ) => attachedThrough(session, debugging, through)
+  const attachedTo = (
+    session: Parameters<typeof attachedThrough>[0],
+    debugging?: Parameters<typeof attachedThrough>[1]
+  ) => attachedThrough(session, debugging, through)
 
+  describe(where, () => {
     const recaptureWhileOn = Effect.fnUntraced(function* (
       first: ReadonlyArray<Variable>,
       later: ReadonlyArray<Variable>

@@ -24,7 +24,9 @@ const staticImportGraph = Effect.fnUntraced(function* (entry: string) {
   return Record.mapEntries(metafile.inputs, ({ imports }, module): [string, ReadonlyArray<string>] => [
     fromRoot(module),
     imports.flatMap((imported) => {
-      if (imported.kind === "dynamic-import") return []
+      if (imported.kind === "dynamic-import") {
+        return []
+      }
 
       return [imported.external === true ? imported.path : fromRoot(imported.path)]
     })
@@ -54,12 +56,17 @@ const leakChains = (graph: ImportGraph, entry: string, isLeak: (module: string) 
 
   for (const chain of queue) {
     for (const module of graph[Array.lastNonEmpty(chain)] ?? []) {
-      if (reached.has(module)) continue
+      if (reached.has(module)) {
+        continue
+      }
 
       reached.add(module)
 
-      if (isLeak(module)) leaks.push([...chain, module])
-      else queue.push([...chain, module])
+      if (isLeak(module)) {
+        leaks.push([...chain, module])
+      } else {
+        queue.push([...chain, module])
+      }
     }
   }
 

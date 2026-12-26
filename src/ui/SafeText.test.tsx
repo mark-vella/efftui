@@ -4,7 +4,7 @@ import { act } from "react"
 
 import { SafeSpan, SafeText } from "./SafeText.tsx"
 
-const hostile = "evil\x1b]52;c;aGk=\x07\x0b\x0c name"
+const hostile = "evil\u001b]52;c;aGk=\u0007\u000b\u000c name"
 
 const shown = "evil ]52;c;aGk=    name"
 

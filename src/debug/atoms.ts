@@ -2,7 +2,8 @@ import { createActorAtoms } from "@xstate/effect/atom"
 import { AsyncResult, Atom } from "effect/reactivity"
 
 import { appRuntime } from "@efftui/app/runtime.ts"
-import { pauseNotice, type CurrentFiber, type DefectCheck } from "./pause.ts"
+import { pauseNotice } from "./pause.ts"
+import type { CurrentFiber, DefectCheck } from "./pause.ts"
 import { debuggerStatus, foreignClaims, heldElsewhere, sessionMachine, sessionView } from "./session.ts"
 
 export const debugSession = createActorAtoms(appRuntime, sessionMachine)

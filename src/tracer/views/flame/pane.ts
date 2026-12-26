@@ -7,17 +7,8 @@ import { endEllipsis, plural } from "@efftui/ui/display-text.ts"
 import type { FlameRows, Split } from "@efftui/ui/layout-budget.ts"
 import * as FlameLayout from "./FlameLayout.ts"
 import type { FlameRun } from "./FlameLayout.ts"
-import {
-  detailsOf,
-  detailsRows,
-  frameOf,
-  graphOf,
-  graphRows,
-  layoutOf,
-  rootLabel,
-  rowCount,
-  type FlameContext
-} from "./machine.ts"
+import { detailsOf, detailsRows, frameOf, graphOf, graphRows, layoutOf, rootLabel, rowCount } from "./machine.ts"
+import type { FlameContext } from "./machine.ts"
 
 export type FlamePane = {
   readonly layout: Split
@@ -32,7 +23,9 @@ export type FlamePane = {
 }
 
 const allTracesTitle = (traces: number) => {
-  if (traces === 0) return "Flame · all traces"
+  if (traces === 0) {
+    return "Flame · all traces"
+  }
 
   return traces === 1 ? "Flame · 1 trace" : `Flame · all ${traces} traces`
 }

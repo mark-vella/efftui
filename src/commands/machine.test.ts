@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, Deferred, Effect, Layer, Logger, Option, Ref, Result, String } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -17,7 +18,8 @@ import { ThemeState } from "@efftui/theme/ThemeState.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
 import { displayText } from "@efftui/ui/display-text.ts"
-import { commandsMachine, type Notice } from "./machine.ts"
+import { commandsMachine } from "./machine.ts"
+import type { Notice } from "./machine.ts"
 import type { Selected } from "./selection.ts"
 import { CommandRequest, CommandRequests } from "./CommandRequests.ts"
 

@@ -25,14 +25,8 @@ import { attach } from "./agent.ts"
 import { storedLease, storeLease } from "./lease-file.ts"
 
 import { AgentIdleTimeout, DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
-import {
-  DebuggerState,
-  type DebuggerUpdate,
-  DetachReason,
-  LeaseHeld,
-  LeaseToken,
-  NotAttached
-} from "@efftui/debugger/domain.ts"
+import { DebuggerState, DetachReason, LeaseHeld, LeaseToken, NotAttached } from "@efftui/debugger/domain.ts"
+import type { DebuggerUpdate } from "@efftui/debugger/domain.ts"
 import { debuggeeTestTimeout, spawnInspectable } from "@efftui/debugger/fixtures/inspectable-process.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ServerStatus } from "@efftui/devtools/domain.ts"

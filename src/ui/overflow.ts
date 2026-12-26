@@ -13,9 +13,13 @@ const selectedText = (window: RowWindow) =>
   Option.toArray(Option.map(window.selected, (index) => `selected ${index + 1}`))
 
 export const overflowHint = (window: RowWindow): string => {
-  if (window.total === 0) return ""
+  if (window.total === 0) {
+    return ""
+  }
 
-  if (window.shown === 0) return Array.join([plural(window.total, "row"), "none fit", ...selectedText(window)], " · ")
+  if (window.shown === 0) {
+    return Array.join([plural(window.total, "row"), "none fit", ...selectedText(window)], " · ")
+  }
 
   const last = Number.min(window.first + window.shown, window.total)
   const above = window.first

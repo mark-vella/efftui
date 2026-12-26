@@ -11,17 +11,20 @@ import {
   Option,
   Queue,
   Ref,
-  type Scope,
   Stream
 } from "effect"
+import type { Scope } from "effect"
 
-import { DebugAuthority, type DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
+import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import type { DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import type { ClientsView, ServerStatus } from "@efftui/devtools/domain.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import { frameViews } from "@efftui/metrics/frame.ts"
-import { PollingStatus, type PolledMetrics } from "@efftui/metrics/polling.ts"
-import { type Consumer, consumerLabel } from "@efftui/session/consumer.ts"
+import { PollingStatus } from "@efftui/metrics/polling.ts"
+import type { PolledMetrics } from "@efftui/metrics/polling.ts"
+import { consumerLabel } from "@efftui/session/consumer.ts"
+import type { Consumer } from "@efftui/session/consumer.ts"
 import type { Projection } from "@efftui/session/projection.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { SpanStore, throttledTrees } from "@efftui/tracer/SpanStore.ts"

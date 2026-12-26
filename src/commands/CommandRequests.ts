@@ -1,6 +1,7 @@
-import { Context, Effect, Layer, Option, Queue, Schema } from "effect"
+import type { Option } from "effect"
+import { Context, Effect, Layer, Queue, Schema } from "effect"
 
-import { SessionRequestFailed } from "@efftui/session/error.ts"
+import { isSessionRequestFailed } from "@efftui/session/error.ts"
 import { ThemeId } from "@efftui/theme/catalog.ts"
 import { Selected } from "./selection.ts"
 
@@ -71,7 +72,7 @@ export const selectionActions = <PaneContext>(selected: (context: PaneContext) =
 export const reportSessionFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.tapError((error) =>
-      error instanceof SessionRequestFailed
+      isSessionRequestFailed(error)
         ? Effect.logWarning(error.message, error).pipe(
             Effect.andThen(
               CommandRequests.use((requests) =>

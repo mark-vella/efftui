@@ -1,7 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { Array, ConfigProvider, DateTime, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Stream } from "effect"
 
-import { appLayerOn, appLayerWith, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { DevToolsClients } from "@efftui/devtools/clients.ts"
 import { ClientId, ClientName, ServerStatus } from "@efftui/devtools/domain.ts"
@@ -56,7 +57,7 @@ const withOneClient = (layer: AppLayer): AppLayer =>
 
       return DevToolsClients.of({
         ...clients,
-        status: Stream.make(ServerStatus.Listening({ port: 34437 })).pipe(Stream.concat(Stream.never)),
+        status: Stream.make(ServerStatus.Listening({ port: 34_437 })).pipe(Stream.concat(Stream.never)),
         clients: Stream.make({ clients: [app], active: Option.some(app.id) }).pipe(Stream.concat(Stream.never))
       })
     })
@@ -111,7 +112,9 @@ describe("copy, reveal and export from the app", () => {
     await openTracer(setup)
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 17)) await press(setup, "j")
+    for (const _ of Array.range(1, 17)) {
+      await press(setup, "j")
+    }
 
     await press(setup, "y")
 
@@ -292,7 +295,9 @@ describe("copy, reveal and export from the app", () => {
     await frameShowing(setup, "long")
     await press(setup, "TAB")
 
-    for (const _ of Array.range(1, 12)) await press(setup, "j")
+    for (const _ of Array.range(1, 12)) {
+      await press(setup, "j")
+    }
 
     await press(setup, "y")
 

@@ -21,7 +21,7 @@ describe("freshness", () => {
     [
       "stalled after a reply",
       PollingStatus.cases.Stalled.make({ clientId: client }),
-      at(1_000),
+      at(1000),
       "stalled - no reply for 2.5s"
     ],
     [
@@ -34,7 +34,7 @@ describe("freshness", () => {
 
   for (const [name, status, lastPoll, text] of cases) {
     test(`${name} reads "${text}"`, () => {
-      expect(freshnessText(freshness(status, lastPoll, at(3_500)))).toEqual(Option.some(text))
+      expect(freshnessText(freshness(status, lastPoll, at(3500)))).toEqual(Option.some(text))
     })
   }
 

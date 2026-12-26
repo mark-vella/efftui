@@ -3,7 +3,8 @@ import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Duration, Effect, Layer, Number, Option, Record, Ref } from "effect"
 import type { DevToolsSchema } from "effect/devtools"
 
-import { appLayerOn, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { reported, span, succeededBetween } from "@efftui/tracer/fixtures.ts"
@@ -17,9 +18,9 @@ import {
   press,
   pressInOneRead,
   startSession,
-  statusRow,
-  type Key
+  statusRow
 } from "@efftui/testing/app-session.ts"
+import type { Key } from "@efftui/testing/app-session.ts"
 import {
   connectMetricsApp,
   counter,
@@ -94,7 +95,7 @@ const latencyIn = (counts: ReadonlyArray<number>, sum: number) =>
 
 const busyTail = [
   [latencyIn([0, 0, 0, 1, 1, 2, 4, 8, 14, 6, 2], 7000)],
-  [latencyIn([0, 0, 1, 2, 3, 5, 9, 17, 28, 12, 4], 14000)]
+  [latencyIn([0, 0, 1, 2, 3, 5, 9, 17, 28, 12, 4], 14_000)]
 ] as const
 
 const manySeries = [
@@ -154,7 +155,9 @@ const titleOf = (setup: TestRendererSetup, start: string) =>
   )
 
 const pressAll = async (setup: TestRendererSetup, keys: ReadonlyArray<Key>) => {
-  for (const key of keys) await press(setup, key)
+  for (const key of keys) {
+    await press(setup, key)
+  }
 }
 
 const copiesReach = async (
@@ -163,7 +166,9 @@ const copiesReach = async (
   count: number,
   pass = 0
 ) => {
-  if (Ref.getUnsafe(copies).length >= count) return
+  if (Ref.getUnsafe(copies).length >= count) {
+    return
+  }
 
   expect(pass).toBeLessThan(600)
 
@@ -415,10 +420,10 @@ const sharedLongId = `http.${"x".repeat(72)}`
 
 const twoRoutes = [[counter(sharedLongId, 1, { route: "/a" }), counter(sharedLongId, 1, { route: "/b" })]] as const
 
-const largeGauge = [[gauge("pool.bytes", 123456789012345)], [gauge("pool.bytes", 987654321098765)]] as const
+const largeGauge = [[gauge("pool.bytes", 123_456_789_012_345)], [gauge("pool.bytes", 987_654_321_098_765)]] as const
 
 const largeSummary = [
-  [summary("db.query", [[0.5, 123456789012.12]], { count: 1, sum: 1 }, { attributes: { unit: "ms" } })]
+  [summary("db.query", [[0.5, 123_456_789_012.12]], { count: 1, sum: 1 }, { attributes: { unit: "ms" } })]
 ] as const
 
 const sharedCommonTag = Array.map(["/a", "/b"], (route) =>
@@ -523,7 +528,7 @@ describe("the Metrics' Tree and Charts with large or unusual data", () => {
       const { setup } = await showTree({
         width,
         height,
-        layer: appOf([[counter("big", 123456789012345678901234n, { unit: "bytes" })]])
+        layer: appOf([[counter("big", 123_456_789_012_345_678_901_234n, { unit: "bytes" })]])
       })
 
       await press(setup, "TAB")
@@ -821,8 +826,8 @@ describe("the Metrics' bounds, names, copies and source with values that do not 
         (line) => line.trim().replace(/ {2,}1$/, "")
       )
     ).toEqual([
-      'C bell  route="/a\\u{9}"',
-      'C bell  route="/a\\u{7}"',
+      String.raw`C bell  route="/a\u{9}"`,
+      String.raw`C bell  route="/a\u{7}"`,
       "C same  route=/a common=foo",
       'C same  route="/a common=foo"'
     ])
@@ -1118,7 +1123,7 @@ describe("the Metrics' Charts list", () => {
   })
 })
 
-const treeBacklog = `${"jk".repeat(12)}\tjjjj\x1b[Z`
+const treeBacklog = `${"jk".repeat(12)}\tjjjj\u001b[Z`
 
 type OrderCase = {
   readonly from: CopyCase
@@ -1166,7 +1171,7 @@ const tallied = appOf([
   Array.map(Array.range(1, 50), (index) => frequency(`f.${`${index}`.padStart(3, "0")}`, { a: index, b: index + 1000 }))
 ])
 
-const burstRound = "jy\tyjjy\x1b[ZovojyV"
+const burstRound = "jy\tyjjy\u001b[ZovojyV"
 
 describe("the Metrics' copies and reveals of one large read reach the terminal in key order", () => {
   test("a backlog, then 240 row, details, empty and Charts copies and reveals across v and shift+v", async () => {
@@ -1194,7 +1199,7 @@ describe("the Metrics' copies and reveals of one large read reach the terminal i
       ],
       " Copied f.041: 1,082"
     ])
-  }, 8_000)
+  }, 8000)
 })
 
 const stress = Option.fromNullishOr(process.env["EFFTUI_STRESS"])

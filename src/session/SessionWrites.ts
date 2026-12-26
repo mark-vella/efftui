@@ -1,16 +1,21 @@
 import { Context, Data, DateTime, Duration, Effect, Fiber, Layer, Option, Ref, Semaphore, Stream } from "effect"
 
 import { DevToolsClients, ServerPort } from "@efftui/devtools/clients.ts"
-import { type ClientId, ServerStatus } from "@efftui/devtools/domain.ts"
-import { ClientNotConnected, type ServerStartFailed } from "@efftui/devtools/error.ts"
+import { ServerStatus } from "@efftui/devtools/domain.ts"
+import type { ClientId } from "@efftui/devtools/domain.ts"
+import { ClientNotConnected } from "@efftui/devtools/error.ts"
+import type { ServerStartFailed } from "@efftui/devtools/error.ts"
 import type { InvalidPollInterval } from "@efftui/metrics/error.ts"
 import { frameClient } from "@efftui/metrics/frame.ts"
 import { MetricsPoller } from "@efftui/metrics/poller.ts"
 import type { PollingStatus } from "@efftui/metrics/polling.ts"
-import { type Consumer, consumerLabel } from "./consumer.ts"
+import { consumerLabel } from "./consumer.ts"
+import type { Consumer } from "./consumer.ts"
 import type { SessionExportFailed, SessionRequestFailed } from "./error.ts"
-import { type ExportedSession, SessionExport } from "./SessionExport.ts"
-import { SessionRevision, type SharedWrite, type WritesState } from "./writes.ts"
+import { SessionExport } from "./SessionExport.ts"
+import type { ExportedSession } from "./SessionExport.ts"
+import { SessionRevision } from "./writes.ts"
+import type { SharedWrite, WritesState } from "./writes.ts"
 
 export type Written<A> = { readonly result: A; readonly revision: SessionRevision }
 
@@ -149,7 +154,9 @@ export class SessionWrites extends Context.Service<
               SelectionAdmission.$is("Pending")(state) ? [true, SelectionAdmission.Admitted()] : [false, state]
             )
 
-            if (!admitted) return yield* restore(Effect.interrupt)
+            if (!admitted) {
+              return yield* restore(Effect.interrupt)
+            }
 
             const previous = yield* clients.select(id).pipe(
               Effect.tapError((error) =>

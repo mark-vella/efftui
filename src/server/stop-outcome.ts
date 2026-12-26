@@ -72,7 +72,9 @@ export const takeStopOutcome = Effect.fn("Session.takeStopOutcome")(function* (s
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone)
   )
 
-  if (Option.isNone(encoded)) return Option.none<typeof StopOutcome.Type>()
+  if (Option.isNone(encoded)) {
+    return Option.none<typeof StopOutcome.Type>()
+  }
 
   const outcome = yield* Schema.decodeUnknownEffect(OutcomeJson)(encoded.value).pipe(
     Effect.mapError((cause) => new StateUnavailable({ port: session.port, detail: cause.message, cause }))

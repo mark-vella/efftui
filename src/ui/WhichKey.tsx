@@ -1,6 +1,7 @@
 import { Option } from "effect"
 
-import { useWhichKeyMenu, type WhichKeyMenu } from "@efftui/keymap/hooks.ts"
+import { useWhichKeyMenu } from "@efftui/keymap/hooks.ts"
+import type { WhichKeyMenu } from "@efftui/keymap/hooks.ts"
 import { frameTitle } from "./frame.ts"
 import { KeyRow, keyColumnWidth } from "./KeyRow.tsx"
 import { useTheme } from "./use-theme.ts"

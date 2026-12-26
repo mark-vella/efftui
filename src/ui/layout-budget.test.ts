@@ -45,13 +45,13 @@ describe("the layout budget", () => {
   })
 
   test("the Flame gives its graph about two thirds of the body, and a short body keeps graph rows before details", () => {
-    const rowsOf = (rows: number) => {
-      const layout = split({ columns: 80, rows }, "flame")
+    expect(
+      Array.map([34, 18, 8, 5, 2], (rows: number) => {
+        const layout = split({ columns: 80, rows }, "flame")
 
-      return [layout.main.rows, layout.details.rows]
-    }
-
-    expect(Array.map([34, 18, 8, 5, 2], rowsOf)).toEqual([
+        return [layout.main.rows, layout.details.rows]
+      })
+    ).toEqual([
       [22, 12],
       [12, 6],
       [5, 3],

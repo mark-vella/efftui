@@ -21,17 +21,16 @@ import {
   AgentControlDisabled,
   AttachmentGeneration,
   CommandBusy,
-  type Consumer,
   DebuggerStatus,
   LeaseHeld,
   LeaseNotHeld,
-  type LeaseToken,
   NotAttached,
   NotPaused,
   OutcomeUnknown,
   PauseGeneration,
   StaleState
 } from "@efftui/debugger/domain.ts"
+import type { Consumer, LeaseToken } from "@efftui/debugger/domain.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import {
   ActiveClientWritten,
@@ -104,16 +103,8 @@ import {
   WriteOutcomeUnknown
 } from "./errors.ts"
 import { forgetLease, storedLease, storeLease, sweepLeases } from "./lease-file.ts"
-import {
-  type Access,
-  checkSessionAccess,
-  findSession,
-  recordFile,
-  type ResolvedSession,
-  resolveSession,
-  type SessionTarget,
-  targetPort
-} from "./resolve.ts"
+import { checkSessionAccess, findSession, recordFile, resolveSession, targetPort } from "./resolve.ts"
+import type { Access, ResolvedSession, SessionTarget } from "./resolve.ts"
 
 /** How long a read waits for the session (default 10 s). */
 export const ReadTimeout = Context.Reference<Duration.Duration>("efftui/cli/ReadTimeout", {
@@ -614,7 +605,9 @@ export const attach = Effect.fnUntraced(function* (target: AgentTarget, url: str
     ),
     (attached) => storeLease(session.record, consumer, attached.leaseToken).pipe(Effect.as(attached)),
     (attached, exit) => {
-      if (Exit.isSuccess(exit) || Option.contains(session.lease, attached.leaseToken)) return Effect.void
+      if (Exit.isSuccess(exit) || Option.contains(session.lease, attached.leaseToken)) {
+        return Effect.void
+      }
 
       return call(
         session,

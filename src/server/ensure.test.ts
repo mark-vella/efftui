@@ -152,12 +152,17 @@ describe("ensureSession", () => {
                   const call = ++calls.ref.current
                   const cycle = separator === "Silent" ? 3 : 2
 
-                  if (call > cycle * 3)
+                  if (call > cycle * 3) {
                     return Response.json({ ...info, ingestStatus: IngestStatus.cases.Listening.make({ port }) })
+                  }
 
-                  if (call % cycle === 1) return new Response(new ReadableStream())
+                  if (call % cycle === 1) {
+                    return new Response(new ReadableStream())
+                  }
 
-                  if (separator === "Silent" && call % cycle === 2) return new Response("unauthorized", { status: 401 })
+                  if (separator === "Silent" && call % cycle === 2) {
+                    return new Response("unauthorized", { status: 401 })
+                  }
 
                   return Response.json({ ...info, ingestStatus: IngestStatus.cases.Starting.make({ port }) })
                 }
@@ -231,7 +236,9 @@ describe("ensureSession", () => {
               port: 0,
               hostname: "127.0.0.1",
               fetch() {
-                if (++oldCalls.ref.current === 2) Deferred.doneUnsafe(secondProbe, Effect.void)
+                if (++oldCalls.ref.current === 2) {
+                  Deferred.doneUnsafe(secondProbe, Effect.void)
+                }
 
                 return new Response(new ReadableStream())
               }
@@ -323,7 +330,7 @@ describe("ensureSession", () => {
           const names = Array.sort(
             Array.map(
               Array.filter(String.split(environ, "\0"), String.isNonEmpty),
-              (entry) => String.split(entry, "=")[0]!
+              (entry) => String.split(entry, "=")[0]
             ),
             Order.String
           )
@@ -349,7 +356,7 @@ describe("ensureSession", () => {
         const ids = Array.dedupe(Array.map(sessions, ({ record }) => record.id))
 
         expect(ids).toHaveLength(1)
-        expect(yield* spawned).toEqual([sessions[0]!.record.pid])
+        expect(yield* spawned).toEqual([sessions[0].record.pid])
         expect(Duration.isLessThan(elapsed, quick.ready)).toBe(true)
       }),
     processBudget

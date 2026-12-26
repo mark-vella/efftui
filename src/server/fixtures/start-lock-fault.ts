@@ -73,7 +73,7 @@ if (mode === "doctor") {
     const fs = yield* FileSystem.FileSystem
     const stateHome = yield* fs.makeTempDirectoryScoped()
 
-    const error = yield* acquireStartLock(49102).pipe(
+    const error = yield* acquireStartLock(49_102).pipe(
       Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({ XDG_STATE_HOME: stateHome })),
       Effect.flip
     )

@@ -56,7 +56,9 @@ export const moving =
   (picking: Picking): Picking => {
     const rows = matching(entries, picking.query)
 
-    if (!Array.isReadonlyArrayNonEmpty(rows)) return picking
+    if (!Array.isReadonlyArrayNonEmpty(rows)) {
+      return picking
+    }
 
     const from = Option.getOrElse(rowOf(rows, picking), () => (offset === 1 ? -1 : rows.length))
 

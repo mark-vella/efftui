@@ -16,12 +16,17 @@ import {
   SessionExportFailed
 } from "@efftui/server/Api.ts"
 import { ingestStatusOf } from "@efftui/server/ingest.ts"
-import { type Consumer, unnamedAgent } from "@efftui/session/consumer.ts"
-import { type Polling, SessionWrites } from "@efftui/session/SessionWrites.ts"
+import { unnamedAgent } from "@efftui/session/consumer.ts"
+import type { Consumer } from "@efftui/session/consumer.ts"
+import { SessionWrites } from "@efftui/session/SessionWrites.ts"
+import type { Polling } from "@efftui/session/SessionWrites.ts"
 
 const consumerOf = (headers: { readonly [ConsumerHeader]?: Consumer }) => headers[ConsumerHeader] ?? unnamedAgent
 
 const pollingView = ({ status, interval }: Polling) => ({ status, intervalMillis: Duration.toMillis(interval) })
+
+const currentOf = <A>(source: Stream.Stream<A>) =>
+  source.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
 
 export const WritesHandlers = HttpApiBuilder.group(
   Api,
@@ -31,9 +36,6 @@ export const WritesHandlers = HttpApiBuilder.group(
     const writes = yield* SessionWrites
     const clients = yield* DevToolsClients
     const poller = yield* MetricsPoller
-
-    const currentOf = <A>(source: Stream.Stream<A>) =>
-      source.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption), Effect.orDie)
 
     const clientsProjection = currentOf(clients.observations.clients).pipe(
       Effect.map(({ revision, value }) => ({ revision, clients: clientsPage(value) }))

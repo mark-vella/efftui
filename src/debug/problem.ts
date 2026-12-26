@@ -3,16 +3,15 @@ import { reportSessionFailure } from "@efftui/commands/CommandRequests.ts"
 import type { EffectFailure } from "@xstate/effect"
 import { Cause, DateTime, Duration, Effect, Match, Option, Schema } from "effect"
 
-import {
-  type AgentControlDisabled,
-  type CommandBusy,
-  Consumer,
-  consumerLabel,
-  type LeaseHeld,
-  type NotAttached,
-  type NotPaused,
-  type OutcomeUnknown,
-  type StaleState
+import { Consumer, consumerLabel } from "@efftui/debugger/DebugAuthority.ts"
+import type {
+  AgentControlDisabled,
+  CommandBusy,
+  LeaseHeld,
+  NotAttached,
+  NotPaused,
+  OutcomeUnknown,
+  StaleState
 } from "@efftui/debugger/DebugAuthority.ts"
 import type {
   DebuggerAlreadyAttached,
@@ -140,5 +139,5 @@ export const asDebugProblem = <A, R>(effect: Effect.Effect<A, DebugFailure, R>) 
   effect.pipe(
     reportSessionFailure,
     Effect.tapError((failure) => Effect.logWarning("Debug operation failed", failure)),
-    Effect.catch((failure) => DateTime.now.pipe(Effect.flatMap((now) => Effect.fail(problemOf(failure, now)))))
+    Effect.catch((error) => DateTime.now.pipe(Effect.flatMap((now) => Effect.fail(problemOf(error, now)))))
   )

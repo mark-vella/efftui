@@ -16,10 +16,13 @@ import {
 import { DevToolsSchema } from "effect/devtools"
 import { Socket } from "effect/socket"
 
-import { ClientId, type ObservedSnapshot, SampleId } from "@efftui/devtools/domain.ts"
+import type { ClientId } from "@efftui/devtools/domain.ts"
+import { SampleId } from "@efftui/devtools/domain.ts"
+import type { ObservedSnapshot } from "@efftui/devtools/domain.ts"
 import { emptyFrame, frameViews, observedFrame, SelectionGeneration } from "@efftui/metrics/frame.ts"
 import { MetricsPoller, Refreshed } from "@efftui/metrics/poller.ts"
-import { type PolledMetrics, PollingStatus } from "@efftui/metrics/polling.ts"
+import { PollingStatus } from "@efftui/metrics/polling.ts"
+import type { PolledMetrics } from "@efftui/metrics/polling.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 
 const decodeMetricsRequest = Schema.decodeUnknownOption(

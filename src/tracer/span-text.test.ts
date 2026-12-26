@@ -7,12 +7,12 @@ import { estimateText, shortDuration, shortLowerBound, shortUpperBound } from ".
 describe("span-text.shortDuration", () => {
   test("durations keep three significant digits in at most six characters", () => {
     expect(
-      Array.map([999, 999.6, 1_234, 12_340, 123_400, 999_400, 999_600, 2_000_000_000, 4_000_000_000_000], shortDuration)
+      Array.map([999, 999.6, 1234, 12_340, 123_400, 999_400, 999_600, 2_000_000_000, 4_000_000_000_000], shortDuration)
     ).toEqual(["999ns", "1.00µs", "1.23µs", "12.3µs", "123µs", "999µs", "1.00ms", "2.00s", "4000s"])
   })
 
   test("a negative duration keeps its sign and one no number holds reads —", () => {
-    expect(Array.map([-4_999_999_999, -1_234, Number.NaN, Infinity, -Infinity], shortDuration)).toEqual([
+    expect(Array.map([-4_999_999_999, -1234, Number.NaN, Infinity, -Infinity], shortDuration)).toEqual([
       "-5.00s",
       "-1.23µs",
       "—",
@@ -26,7 +26,7 @@ describe("span-text.shortUpperBound and span-text.shortLowerBound", () => {
   test("an upper bound rounds up to the next shown value, across unit boundaries", () => {
     expect(
       Array.map(
-        [999, 999.9, 1_000, 1_001, 999_400, 999_999, 1_000_000, 1_000_001, 3_162_277, 999_500_000_000, -3_162_277],
+        [999, 999.9, 1000, 1001, 999_400, 999_999, 1_000_000, 1_000_001, 3_162_277, 999_500_000_000, -3_162_277],
         shortUpperBound
       )
     ).toEqual([
@@ -45,7 +45,7 @@ describe("span-text.shortUpperBound and span-text.shortLowerBound", () => {
   })
 
   test("a lower bound rounds down to the shown value below it", () => {
-    expect(Array.map([1_999, 316_228, 19_952_623, 944_060_876_286, 1_000_000], shortLowerBound)).toEqual([
+    expect(Array.map([1999, 316_228, 19_952_623, 944_060_876_286, 1_000_000], shortLowerBound)).toEqual([
       "1.99µs",
       "316µs",
       "19.9ms",
@@ -57,7 +57,7 @@ describe("span-text.shortUpperBound and span-text.shortLowerBound", () => {
 
 const unitSizes = [
   ["ns", 1],
-  ["µs", 1_000],
+  ["µs", 1000],
   ["ms", 1_000_000],
   ["s", 1_000_000_000]
 ] as const

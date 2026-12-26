@@ -21,7 +21,9 @@ export const EventsHandlers = HttpApiBuilder.group(
 
         yield* authority.bindStream(lease)
 
-        if (consumer !== undefined) yield* consumers.opened(consumer)
+        if (consumer !== undefined) {
+          yield* consumers.opened(consumer)
+        }
 
         return yield* subscribe(Option.fromUndefinedOr(query.topics), query.metrics ?? "budgeted").pipe(
           Effect.map(Stream.interruptWhen(Deferred.await(closing)))

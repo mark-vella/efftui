@@ -4,8 +4,10 @@ import { FiberRecord } from "@efftui/debugger/EffectDebugger.ts"
 import { Dialect } from "@efftui/debugger/InspectorClient.ts"
 import { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { Remedy } from "./problem.ts"
-import { SessionView, type Pause } from "./session.ts"
-import { NodeSubject, type TreeNode } from "./tree.ts"
+import { SessionView } from "./session.ts"
+import type { Pause } from "./session.ts"
+import { NodeSubject } from "./tree.ts"
+import type { TreeNode } from "./tree.ts"
 
 export const DefectCheck = Schema.TaggedUnion({
   Checking: {},

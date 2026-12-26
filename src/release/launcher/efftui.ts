@@ -47,7 +47,9 @@ const resolvePlatformPackage = () => {
 }
 
 const isMuslLinux = () => {
-  if (process.platform !== "linux") return false
+  if (process.platform !== "linux") {
+    return false
+  }
 
   const report = process.report.getReport()
   const header: unknown = "header" in report ? report.header : undefined

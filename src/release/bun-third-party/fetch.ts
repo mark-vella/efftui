@@ -1,4 +1,5 @@
-import { Array, Effect, FileSystem, Option, Path, type PlatformError, Result, Schema, Stream, String } from "effect"
+import { Array, Effect, FileSystem, Option, Path, Result, Schema, Stream, String } from "effect"
+import type { PlatformError } from "effect"
 import { Digest as Hash } from "effect/crypto"
 import { Hex } from "effect/encoding"
 import { HttpClient, HttpClientResponse } from "effect/http"
@@ -24,7 +25,7 @@ const git = (directory: string, args: Array.NonEmptyReadonlyArray<string>) =>
 const bare = (repository: string, args: Array.NonEmptyReadonlyArray<string>) =>
   run(ChildProcess.make("git", ["--git-dir", repository, ...args]), `git ${args[0]}`)
 
-const slug = (url: string) => url.replace(/^https?:\/\//, "").replace(/[^A-Za-z0-9.-]+/g, "_")
+const slug = (url: string) => url.replace(/^https?:\/\//, "").replaceAll(/[^A-Za-z0-9.-]+/g, "_")
 
 const isCacheOf = Effect.fnUntraced(
   function* (repository: string, url: string) {
@@ -72,14 +73,18 @@ export const fetchCommit = Effect.fn("BunThirdParty.fetchCommit")(function* (cac
 
   yield* Effect.annotateCurrentSpan({ url, ref })
 
-  if (!(yield* isCacheOf(repository, url))) yield* createCache(repository, url)
+  if (!(yield* isCacheOf(repository, url))) {
+    yield* createCache(repository, url)
+  }
 
   const peel = (object: string) =>
     bare(repository, ["rev-parse", "--verify", "-q", `${object}^{commit}`]).pipe(Effect.map(String.trim))
 
   const present = pinned ? yield* Effect.option(peel(ref)) : Option.none()
 
-  if (Option.isSome(present)) return present.value
+  if (Option.isSome(present)) {
+    return present.value
+  }
 
   yield* bare(repository, ["fetch", "-q", "--depth", "1", "--filter=tree:0", "origin", ref])
 
@@ -177,7 +182,9 @@ export const checkout = Effect.fn("BunThirdParty.checkout")(function* (
     head === commit && String.isEmpty(yield* git(directory, ["status", "--porcelain", "--untracked-files=no"]))
 
   if (clean) {
-    if (partial) yield* git(directory, ["sparse-checkout", "set", "--cone", ...sparse])
+    if (partial) {
+      yield* git(directory, ["sparse-checkout", "set", "--cone", ...sparse])
+    }
 
     return directory
   }
@@ -187,7 +194,9 @@ export const checkout = Effect.fn("BunThirdParty.checkout")(function* (
   yield* git(directory, ["init", "-q"])
   yield* git(directory, ["remote", "add", "origin", url])
 
-  if (partial) yield* git(directory, ["sparse-checkout", "set", "--cone", ...sparse])
+  if (partial) {
+    yield* git(directory, ["sparse-checkout", "set", "--cone", ...sparse])
+  }
 
   yield* git(directory, ["fetch", "-q", "--depth", "1", ...(partial ? ["--filter=blob:none"] : []), "origin", commit])
   yield* git(directory, ["checkout", "-q", "--detach", commit])

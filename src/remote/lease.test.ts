@@ -307,13 +307,15 @@ it.live("crash before the new lease stream reaches the session must end the hold
           HttpClient.transform((effect, request) =>
             Ref.get(severed).pipe(
               Effect.flatMap((cut) => {
-                if (cut)
+                if (cut) {
                   return Effect.fail(
                     new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request }) })
                   )
+                }
 
-                if (request.url.includes("/api/events") && request.headers[LeaseHeader] !== undefined)
+                if (request.url.includes("/api/events") && request.headers[LeaseHeader] !== undefined) {
                   return Deferred.succeed(rebinding, undefined).pipe(Effect.andThen(Effect.never))
+                }
 
                 return effect
               })

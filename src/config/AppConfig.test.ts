@@ -1,6 +1,7 @@
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, type PlatformError } from "effect"
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from "effect"
+import type { PlatformError } from "effect"
 
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { withLogLines } from "@efftui/testing/log-lines.ts"
@@ -64,7 +65,7 @@ describe("AppConfig", () => {
 
       expect(config.settings).toEqual({
         keybinds: {},
-        server: { host: "127.0.0.1", port: 34437, apiIdleTimeout: 120, cors: [] },
+        server: { host: "127.0.0.1", port: 34_437, apiIdleTimeout: 120, cors: [] },
         metrics: { pollInterval: 500 },
         debugger: { agentIdleTimeout: 180 },
         theme: "tokyo-night",
@@ -152,7 +153,7 @@ describe("AppConfig", () => {
 
       expect({ settings: session.settings, issue: Option.map(session.problem, ({ issue }) => issue) }).toEqual({
         settings: {
-          server: { host: "127.0.0.1", port: 34437, apiIdleTimeout: 120, cors: [] },
+          server: { host: "127.0.0.1", port: 34_437, apiIdleTimeout: 120, cors: [] },
           metrics: { pollInterval: 500 },
           debugger: { agentIdleTimeout: 180 }
         },

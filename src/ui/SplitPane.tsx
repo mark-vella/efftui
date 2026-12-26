@@ -8,7 +8,8 @@ import type { Pane } from "@efftui/app/machine.ts"
 import type { DetailsView } from "./details.ts"
 import { DetailsRegion } from "./DetailsRegion.tsx"
 import { paneFrame } from "./frame.ts"
-import { headerRows, isMeasured, split, type DetailsKind, type Split } from "./layout-budget.ts"
+import { headerRows, isMeasured, split } from "./layout-budget.ts"
+import type { DetailsKind, Split } from "./layout-budget.ts"
 import { useTheme } from "./use-theme.ts"
 
 const statusRows = 1

@@ -10,7 +10,8 @@ import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { ThemeId } from "@efftui/theme/catalog.ts"
 import { ThemeState } from "@efftui/theme/ThemeState.ts"
 import { DisplayText, displayText, plural } from "@efftui/ui/display-text.ts"
-import { Copyable, Selected } from "./selection.ts"
+import type { Selected } from "./selection.ts"
+import { Copyable } from "./selection.ts"
 import { CommandRequest, CommandRequests } from "./CommandRequests.ts"
 
 const noticeLifetime = Duration.seconds(5)

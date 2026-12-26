@@ -60,7 +60,7 @@ export const serveStaged = Effect.fn("Release.serveStaged")(function* (
   const files = Record.fromEntries(Array.map(packages, ({ file, bytes }) => [file, bytes]))
 
   const respond = Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
-    const [requested = ""] = request.url.replace(/%2f/gi, "/").split("?")
+    const [requested = ""] = request.url.replaceAll(/%2f/gi, "/").split("?")
 
     const tarball = Option.flatMap(Option.fromNullishOr(tarballPath.exec(requested)?.[1]), (file) =>
       Record.get(files, file)

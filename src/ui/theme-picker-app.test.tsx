@@ -6,7 +6,8 @@ import { Array, Duration, Option } from "effect"
 import { appLayerWith } from "@efftui/app/runtime.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { frameShowing, press, pressLeader, startSession, statusRow } from "@efftui/testing/app-session.ts"
-import { builtInThemes, type BuiltInThemeId } from "@efftui/theme/catalog.ts"
+import { builtInThemes } from "@efftui/theme/catalog.ts"
+import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
 import { themeEntries } from "@efftui/theme/picker.ts"
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
@@ -22,7 +23,9 @@ const openPicker = async (setup: TestRendererSetup) => {
 }
 
 const typeInto = async (setup: TestRendererSetup, text: string) => {
-  for (const character of text) await press(setup, character)
+  for (const character of text) {
+    await press(setup, character)
+  }
 }
 
 const hexColorsOf = (setup: TestRendererSetup, text: string) =>
@@ -104,7 +107,9 @@ describe("the theme picker", () => {
     expect(setup.captureCharFrame()).toContain("│ ▸ GitHub Dark ")
     expect(appBackground(setup)).toEqual(backgroundOf("github-dark"))
 
-    for (const _ of "dark") await press(setup, "BACKSPACE")
+    for (const _ of "dark") {
+      await press(setup, "BACKSPACE")
+    }
 
     expect(appBackground(setup)).toEqual(backgroundOf("tokyo-night"))
     expect(setup.captureCharFrame()).toContain("│ ▸ Tokyo Night  current ")
@@ -180,7 +185,9 @@ describe("the theme picker", () => {
     ])
     expect(statusRow(setup)).toContain("esc cancel  enter choose")
 
-    for (const _ of Array.range(1, 4)) await press(setup, "ARROW_DOWN")
+    for (const _ of Array.range(1, 4)) {
+      await press(setup, "ARROW_DOWN")
+    }
 
     expect(setup.captureCharFrame()).toContain("│ ▸ Catppuccin ")
     expect(listedTitles(setup)).toHaveLength(17)

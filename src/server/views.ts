@@ -1,6 +1,7 @@
 import { Array, Duration, Option, Record } from "effect"
 
-import { ClientInfo, type ClientsView, type ServerStatus } from "@efftui/devtools/domain.ts"
+import { ClientInfo } from "@efftui/devtools/domain.ts"
+import type { ClientsView, ServerStatus } from "@efftui/devtools/domain.ts"
 import { MetricsFrame } from "@efftui/metrics/frame.ts"
 import { SeriesHistory } from "@efftui/metrics/history.ts"
 import { MetricView } from "@efftui/metrics/metric-view.ts"

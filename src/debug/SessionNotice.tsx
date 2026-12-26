@@ -1,7 +1,9 @@
 import { Array, Number, Option, Order } from "effect"
 
-import { consumerLabel, type DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
-import { shortLocationLabel, type SourceLocation } from "@efftui/editor/SourceLocation.ts"
+import { consumerLabel } from "@efftui/debugger/DebugAuthority.ts"
+import type { DebuggerStatus } from "@efftui/debugger/DebugAuthority.ts"
+import { shortLocationLabel } from "@efftui/editor/SourceLocation.ts"
+import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
 import { useCommandKeys } from "@efftui/keymap/hooks.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { Theme } from "@efftui/theme/palette.ts"

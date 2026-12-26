@@ -78,7 +78,7 @@ describe("the latency grid", () => {
 
   test("the columns cover about the time the spans ended over, in tidy steps", () => {
     const spread = treeOf(
-      Array.map([2_000, 9_000, 20_000], (end) =>
+      Array.map([2000, 9000, 20_000], (end) =>
         span({ spanId: `ended-${end}`, name: "request", status: succeededBetween(ms(end - 5), ms(end)) })
       )
     )

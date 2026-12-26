@@ -1,6 +1,7 @@
 import type { SpanProps, TextProps } from "@opentui/react"
 import { Predicate } from "effect"
-import { Children, Fragment, isValidElement, type ReactElement, type ReactNode } from "react"
+import { Children, Fragment, isValidElement } from "react"
+import type { ReactElement, ReactNode } from "react"
 
 import { displayText } from "./display-text.ts"
 
@@ -9,9 +10,13 @@ const isFragment = (child: ReactNode): child is ReactElement<{ readonly children
 
 const printable = (children: ReactNode): ReactNode =>
   Children.map(children, (child) => {
-    if (Predicate.isString(child)) return displayText(child)
+    if (Predicate.isString(child)) {
+      return displayText(child)
+    }
 
-    if (isFragment(child)) return printable(child.props.children)
+    if (isFragment(child)) {
+      return printable(child.props.children)
+    }
 
     return child
   })

@@ -1,4 +1,5 @@
-import { type CapturedFrame, type CapturedSpan, type RGBA, TextAttributes } from "@opentui/core"
+import { TextAttributes } from "@opentui/core"
+import type { CapturedFrame, CapturedSpan, RGBA } from "@opentui/core"
 import { Array, Option, pipe, String } from "effect"
 
 /** `color` as `#rrggbb`, ignoring its alpha. */

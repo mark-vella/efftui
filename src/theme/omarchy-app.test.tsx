@@ -1,7 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { rgbToHex, RGBA } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
-import { ConfigProvider, DateTime, Duration, Effect, FileSystem, Layer, Ref, type Scope } from "effect"
+import { ConfigProvider, DateTime, Duration, Effect, FileSystem, Layer, Ref } from "effect"
+import type { Scope } from "effect"
 import { act } from "react"
 
 import { appLayer } from "@efftui/app/runtime.ts"
@@ -62,7 +63,9 @@ const backgroundOnceRepainted = async (
 ): Promise<string | undefined> => {
   const background = appBackground(setup)
 
-  if (background === expected || DateTime.isPastUnsafe(deadline)) return background
+  if (background === expected || DateTime.isPastUnsafe(deadline)) {
+    return background
+  }
 
   await letTimePass(Duration.millis(20))
   await act(() => setup.renderOnce())
@@ -98,7 +101,9 @@ describe("Follow Omarchy", () => {
 
     expect(listedRows(frame).slice(0, 3)).toEqual(["Omarchy (Kanagawa)", "Catppuccin", "Catppuccin Latte"])
 
-    for (const character of "omarchy") await press(setup, character)
+    for (const character of "omarchy") {
+      await press(setup, character)
+    }
 
     await press(setup, "RETURN")
 

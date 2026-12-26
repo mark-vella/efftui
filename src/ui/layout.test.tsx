@@ -4,7 +4,8 @@ import { Array, Duration, Effect, Layer, Option, Record } from "effect"
 import { act } from "react"
 
 import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
-import { surfaceOrder, type SurfaceId } from "@efftui/app/surfaces.ts"
+import { surfaceOrder } from "@efftui/app/surfaces.ts"
+import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { AppConfig, DefaultSettings } from "@efftui/config/AppConfig.ts"
 import { ConfigFileIgnored } from "@efftui/config/error.ts"
 import { frameShowing, press, pressLeader, startSession } from "@efftui/testing/app-session.ts"
@@ -50,7 +51,9 @@ describe.each([...sizes])("at $width x $height", ({ width, height }) => {
   test.each([...surfaceOrder])("the %s pane keeps its borders whole under the header", async (surface) => {
     const setup = await startSession(populatedApp("checkout"), { width, height })
 
-    if (Array.contains(debugSurfaces, surface)) await attachToPausedSession(setup)
+    if (Array.contains(debugSurfaces, surface)) {
+      await attachToPausedSession(setup)
+    }
 
     await showFocused(setup, surface)
     await press(setup, "RETURN")
@@ -147,11 +150,34 @@ describe("the header above a config problem", () => {
       expect.stringMatching(/^11 ┌─ Selected client ─+┐$/)
     ])
     expect(paneRows(setup)).toHaveLength(16)
-    expect(setup.captureCharFrame().replace(/\s+/g, " ")).toContain(
+    expect(setup.captureCharFrame().replaceAll(/\s+/g, " ")).toContain(
       "Check the file and restart efftui after correcting it."
     )
   })
 })
+
+const resize = async (setup: TestRendererSetup, height: number) => {
+  await act(async () => setup.resize(80, height))
+
+  for (const _ of Array.range(1, 2)) {
+    await act(() => setup.renderOnce())
+  }
+}
+
+const rowsShown = (setup: TestRendererSetup) => {
+  const title = Option.getOrElse(
+    Option.map(
+      Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")),
+      (row) => row.slice(3).split(" ─")[0] ?? ""
+    ),
+    () => ""
+  )
+
+  return {
+    spans: Array.filter(framedRows(setup, title), (line) => /^· span-\d+ /.test(line)).length,
+    details: framedRows(setup, "Selected span").length
+  }
+}
 
 describe("the Waterfall on a short terminal", () => {
   const twentyTraces = Layer.effectDiscard(
@@ -165,27 +191,6 @@ describe("the Waterfall on a short terminal", () => {
       )
     )
   ).pipe(Layer.provideMerge(appLayerOn(0)))
-
-  const resize = async (setup: TestRendererSetup, height: number) => {
-    await act(async () => setup.resize(80, height))
-
-    for (const _ of Array.range(1, 2)) await act(() => setup.renderOnce())
-  }
-
-  const rowsShown = (setup: TestRendererSetup) => {
-    const title = Option.getOrElse(
-      Option.map(
-        Array.findFirst(setup.captureCharFrame().split("\n"), (row) => row.startsWith("┌─ Waterfall · ")),
-        (row) => row.slice(3).split(" ─")[0] ?? ""
-      ),
-      () => ""
-    )
-
-    return {
-      spans: Array.filter(framedRows(setup, title), (line) => /^· span-\d+ /.test(line)).length,
-      details: framedRows(setup, "Selected span").length
-    }
-  }
 
   test("from 12 to 28 rows the selected span keeps a line under the rows, growing to six lines before the rows grow", async () => {
     const setup = await startSession(twentyTraces, { width: 80, height: 16 })

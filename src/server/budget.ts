@@ -12,7 +12,7 @@ export type Clipped<A> = {
   readonly clipped: number
 }
 
-const isHighSurrogate = Number.between({ minimum: 0xd800, maximum: 0xdbff })
+const isHighSurrogate = Number.between({ minimum: 0xd8_00, maximum: 0xdb_ff })
 
 export const clipText = (text: string): Clipped<string> => {
   if (text.length <= MaxTextLength) {

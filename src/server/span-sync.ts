@@ -57,7 +57,9 @@ export class SpanTreeVersions extends Context.Service<
         Ref.modify(served, (trees) => {
           const latest = Array.last(trees)
 
-          if (Option.isSome(latest) && latest.value.tree === tree) return [{ current: latest.value, trees }, trees]
+          if (Option.isSome(latest) && latest.value.tree === tree) {
+            return [{ current: latest.value, trees }, trees]
+          }
 
           const current = {
             version: SpanTreeVersion.make(

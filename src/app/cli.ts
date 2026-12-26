@@ -21,12 +21,14 @@ import { sessionFlags, agentCommands } from "@efftui/cli/commands.ts"
 import { eventsCommand } from "@efftui/cli/events/command.ts"
 import { SessionNotAdopted } from "@efftui/session/error.ts"
 import { isWithin } from "@efftui/session/path.ts"
-import { targetPort, type SessionTarget } from "@efftui/cli/resolve.ts"
+import { targetPort } from "@efftui/cli/resolve.ts"
+import type { SessionTarget } from "@efftui/cli/resolve.ts"
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import type { RemoteEndpoint } from "@efftui/remote/RemoteSession.ts"
 import { ensureSession, liveSession } from "@efftui/server/ensure.ts"
 import { acquireStartLock } from "@efftui/server/lock.ts"
-import { readSessionRecord, type SessionRecord } from "@efftui/server/record.ts"
+import { readSessionRecord } from "@efftui/server/record.ts"
+import type { SessionRecord } from "@efftui/server/record.ts"
 
 const config = { version: packageJson.version }
 
@@ -88,7 +90,7 @@ const loadServe = Effect.tryPromise({
   catch: (cause) => new ServeUnavailable({ cause })
 })
 
-const DevToolsPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))
+const DevToolsPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))
 
 const serve = Command.make(
   "serve",
@@ -160,7 +162,9 @@ const stillCollecting = (port: number) =>
 const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embedded: boolean }) {
   const { tuiProgram, appLayer, remoteAppLayer } = yield* loadTui
 
-  if (target.embedded) return yield* tuiProgram(appLayer)
+  if (target.embedded) {
+    return yield* tuiProgram(appLayer)
+  }
 
   const port = yield* targetPort(target).pipe(Effect.provide(SessionConfig.layer))
   const { record } = yield* sessionToAttach(port)

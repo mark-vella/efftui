@@ -2,7 +2,6 @@ import { BunCrypto, BunServices } from "@effect/platform-bun"
 import { describe, expect } from "bun:test"
 import {
   Array,
-  type Cause,
   ConfigProvider,
   Duration,
   Effect,
@@ -16,30 +15,26 @@ import {
   Scope,
   Stream
 } from "effect"
+import type { Cause } from "effect"
 
 import { FetchHttpClient } from "effect/http"
 
 import { NoSession } from "@efftui/cli/errors.ts"
 import { SessionConfig, SessionSettings } from "@efftui/config/SessionConfig.ts"
 import { HeartbeatInterval, EventSubscriberCapacity } from "@efftui/server/events.ts"
-import { InstanceId, type SessionEvent } from "@efftui/server/Api.ts"
+import { InstanceId } from "@efftui/server/Api.ts"
+import type { SessionEvent } from "@efftui/server/Api.ts"
 import { Pid, SessionRecord } from "@efftui/server/record.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { SessionWrites } from "@efftui/session/SessionWrites.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { inSession } from "@efftui/testing/session-api.ts"
-import {
-  Disconnect,
-  type FollowTimings,
-  Followed,
-  followedSession,
-  followEvents,
-  FollowTimings as Timings
-} from "./follow.ts"
+import { Disconnect, Followed, followedSession, followEvents, FollowTimings as Timings } from "./follow.ts"
+import type { FollowTimings } from "./follow.ts"
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, BunCrypto.layer))
 
-const port = 34437
+const port = 34_437
 
 const quick: FollowTimings = {
   connect: Duration.millis(300),

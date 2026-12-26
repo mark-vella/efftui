@@ -10,13 +10,8 @@ import { clockTicks, stampedTreeChanges } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { scopeRoot, TraceScope } from "@efftui/tracer/TraceScope.ts"
 import * as ViewWindow from "@efftui/tracer/ViewWindow.ts"
-import {
-  PanFraction,
-  TimeWindowSchema,
-  ZoomFactor,
-  type TimeRange,
-  type TimeWindow
-} from "@efftui/tracer/ViewWindow.ts"
+import { PanFraction, TimeWindowSchema, ZoomFactor } from "@efftui/tracer/ViewWindow.ts"
+import type { TimeRange, TimeWindow } from "@efftui/tracer/ViewWindow.ts"
 import * as Details from "@efftui/ui/details.ts"
 import { detailsArea, split, tableRows } from "@efftui/ui/layout-budget.ts"
 import * as TimelineLayout from "./TimelineLayout.ts"

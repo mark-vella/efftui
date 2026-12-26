@@ -10,13 +10,13 @@ import {
   nestedDetails,
   paneDetails,
   prose,
-  shortLocation,
-  type PaneText,
-  type RowDetails,
-  type SelectedPath
+  shortLocation
 } from "@efftui/debug/details.ts"
-import { panelPane, type DetailsOf, type PanelContext } from "@efftui/debug/panel.ts"
-import { NodeSubject, type TreeNode } from "@efftui/debug/tree.ts"
+import type { PaneText, RowDetails, SelectedPath } from "@efftui/debug/details.ts"
+import { panelPane } from "@efftui/debug/panel.ts"
+import type { DetailsOf, PanelContext } from "@efftui/debug/panel.ts"
+import { NodeSubject } from "@efftui/debug/tree.ts"
+import type { TreeNode } from "@efftui/debug/tree.ts"
 import type { FiberRecord } from "@efftui/debugger/EffectDebugger.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import * as Details from "@efftui/ui/details.ts"
@@ -46,13 +46,17 @@ const fiberLabels = ["Span", "Location", "Children", "Seen for", "Seen at"]
 const childCount = (count: number) => `${count} ${count === 1 ? "child" : "children"}`
 
 const fiberIntro = (context: PanelContext, fiber: FiberRecord) => {
-  if (!fiber.current) return "A fiber the debugger tracks."
+  if (!fiber.current) {
+    return "A fiber the debugger tracks."
+  }
 
   return isDefect(context.facts.notice) ? "The fiber that raised the defect." : "The fiber running at the pause."
 }
 
 const interruptionProse = (fiber: FiberRecord) => {
-  if (fiber.interrupted) return "Interruption requested; it takes effect once the program runs on."
+  if (fiber.interrupted) {
+    return "Interruption requested; it takes effect once the program runs on."
+  }
 
   return fiber.interruptible
     ? "Interruptible, and no interruption requested."
@@ -60,7 +64,9 @@ const interruptionProse = (fiber: FiberRecord) => {
 }
 
 const interruptionText = (fiber: FiberRecord) => {
-  if (fiber.interrupted) return "interruption requested"
+  if (fiber.interrupted) {
+    return "interruption requested"
+  }
 
   return fiber.interruptible ? "interruptible" : "uninterruptible"
 }

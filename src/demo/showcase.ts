@@ -191,7 +191,7 @@ const renderTemplate = Effect.fn("render.template")(function* (template: string)
 })
 
 const serializePage = Effect.fn("render.serialize")(function* () {
-  const bytes = yield* Random.nextIntBetween(2_000, 40_000)
+  const bytes = yield* Random.nextIntBetween(2000, 40_000)
 
   yield* Effect.annotateCurrentSpan({ "response.bytes": bytes })
   yield* simulateWork(1, 5)

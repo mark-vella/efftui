@@ -71,7 +71,9 @@ const flameSplit = (body: Viewport): Split => {
 }
 
 export const split = (body: Viewport, kind: DetailsKind): Split => {
-  if (kind === "flame") return flameSplit(body)
+  if (kind === "flame") {
+    return flameSplit(body)
+  }
 
   if (body.columns >= besideFrom || tooShortToStack(body, kind)) {
     const detailsColumns = Number.clamp(Math.floor(body.columns * detailsShare), {
@@ -131,7 +133,9 @@ export const flameRows = (layout: Split, totalDepth: number): FlameRows => {
   const rows = inside(layout.main, layout.roomy).rows
   const tall = layout.roomy && Math.floor((layout.main.rows - 6) / 2) >= Number.min(totalDepth, tallBlocksFromDepths)
 
-  if (tall) return { blockRows: 2, depths: Math.floor((rows - roomyGraphChrome) / 2), summary: true, blanks: true }
+  if (tall) {
+    return { blockRows: 2, depths: Math.floor((rows - roomyGraphChrome) / 2), summary: true, blanks: true }
+  }
 
   const chrome = Number.min(2, Number.max(rows - 1, 0))
 

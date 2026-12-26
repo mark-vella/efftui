@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, Effect, Layer, Option, Result } from "effect"
 import { TestClock } from "effect/testing"
 
@@ -17,8 +18,10 @@ import {
 import { durationText } from "@efftui/tracer/span-text.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { tracerMachine, tracerSelected, type TracerEvent } from "./machine.ts"
-import { tracerPane, type TracerPane } from "./pane.ts"
+import { tracerMachine, tracerSelected } from "./machine.ts"
+import type { TracerEvent } from "./machine.ts"
+import { tracerPane } from "./pane.ts"
+import type { TracerPane } from "./pane.ts"
 import { spanStores } from "@efftui/testing/remote-session.ts"
 
 type TracerActor = EffectActor<typeof tracerMachine>
@@ -83,6 +86,25 @@ const request = [
 ]
 
 const showsRows = (count: number) => (pane: TracerPane) => pane.rows.length === count
+
+const pinned = (actor: TracerActor) => after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "span-1")
+
+const newerRoot = (actor: TracerActor) => ingestAll(roots(1, 3)).pipe(Effect.andThen(after(actor, [], rowCount(3))))
+
+const whileHidden = <E>(actor: TracerActor, change: Effect.Effect<unknown, E, SpanStore>) =>
+  after(actor, [{ type: "PANE.HIDDEN" }], () => actor.getSnapshot().matches({ pane: "hidden" })).pipe(
+    Effect.andThen(change),
+    Effect.andThen(after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" })))
+  )
+
+const newestEnds = (actor: TracerActor) =>
+  ingestAll([span({ spanId: "span-2", name: "span-2", status: succeededBetween("1000", "9000") })]).pipe(
+    Effect.andThen(
+      after(actor, [], (pane) =>
+        Array.some(pane.rows, (row) => row.spanId === "span-2" && SpanTree.SpanStatus.$is("Ended")(row.status))
+      )
+    )
+  )
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
@@ -562,26 +584,6 @@ for (const { where, layer } of spanStores) {
       )
     })
 
-    const pinned = (actor: TracerActor) =>
-      after(actor, presses(1, "CURSOR.NEXT"), (pane) => selected(pane) === "span-1")
-
-    const newerRoot = (actor: TracerActor) => ingestAll(roots(1, 3)).pipe(Effect.andThen(after(actor, [], rowCount(3))))
-
-    const whileHidden = <E>(actor: TracerActor, change: Effect.Effect<unknown, E, SpanStore>) =>
-      after(actor, [{ type: "PANE.HIDDEN" }], () => actor.getSnapshot().matches({ pane: "hidden" })).pipe(
-        Effect.andThen(change),
-        Effect.andThen(after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" })))
-      )
-
-    const newestEnds = (actor: TracerActor) =>
-      ingestAll([span({ spanId: "span-2", name: "span-2", status: succeededBetween("1000", "9000") })]).pipe(
-        Effect.andThen(
-          after(actor, [], (pane) =>
-            Array.some(pane.rows, (row) => row.spanId === "span-2" && SpanTree.SpanStatus.$is("Ended")(row.status))
-          )
-        )
-      )
-
     const detailsPresses = Array.makeBy(8, (): TracerEvent => ({ type: "DETAILS.SCROLL_DOWN" }))
 
     const scrollCases = [
@@ -645,7 +647,9 @@ for (const { where, layer } of spanStores) {
 
             yield* after(actor, [{ type: "PANE.SHOWN" }], () => actor.getSnapshot().matches({ pane: "shown" }))
 
-            if (pin) yield* pinned(actor)
+            if (pin) {
+              yield* pinned(actor)
+            }
 
             yield* Effect.forEach(detailsPresses, (event) => send(actor, event), { discard: true })
 

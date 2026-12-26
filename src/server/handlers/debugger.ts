@@ -2,11 +2,14 @@ import { Array, Effect, Option, Schema } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 
 import { DebugAuthority, RemoteLeaseAdmission } from "@efftui/debugger/DebugAuthority.ts"
-import { type Consumer, consumerLabel, LeaseNotHeld, type LeaseToken } from "@efftui/debugger/domain.ts"
-import { type FiberInfo, SpanFrame, type Variable } from "@efftui/debugger/EffectDebugger.ts"
+import { consumerLabel, LeaseNotHeld } from "@efftui/debugger/domain.ts"
+import type { Consumer, LeaseToken } from "@efftui/debugger/domain.ts"
+import { SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
+import type { FiberInfo, Variable } from "@efftui/debugger/EffectDebugger.ts"
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { Api } from "@efftui/server/Api.ts"
-import { type Clipped, clippedCount, clipText, encodedSize, fit, ResponseByteBudget } from "@efftui/server/budget.ts"
+import { clippedCount, clipText, encodedSize, fit, ResponseByteBudget } from "@efftui/server/budget.ts"
+import type { Clipped } from "@efftui/server/budget.ts"
 import * as DebuggerApi from "@efftui/server/DebuggerApi.ts"
 import { EventStreamConsumers } from "@efftui/server/events.ts"
 import { unnamedAgent } from "@efftui/session/consumer.ts"
@@ -116,7 +119,9 @@ export const DebuggerHandlers = HttpApiBuilder.group(
       )
 
     const consumerOf = (lease: Option.Option<LeaseToken>, named: Consumer | undefined) => {
-      if (named !== undefined) return Effect.succeed(named)
+      if (named !== undefined) {
+        return Effect.succeed(named)
+      }
 
       return Option.isSome(lease) ? holderOf(lease) : Effect.fail(new DebuggerApi.ConsumerRequired())
     }

@@ -1,23 +1,22 @@
 import { describe, expect } from "bun:test"
 
 import { CommandRequests } from "@efftui/commands/CommandRequests.ts"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, DateTime, Deferred, Effect, Layer, Option, Queue, Stream } from "effect"
 
 import {
   AttachmentGeneration,
   AuthorityId,
-  type Consumer,
   DebugAuthority,
   DebuggerChange,
   DebuggerState,
-  type DebuggerStatus,
-  type DebuggerUpdate,
   DetachReason,
   LeaseGeneration,
   LeaseToken,
   PauseGeneration
 } from "@efftui/debugger/DebugAuthority.ts"
+import type { Consumer, DebuggerStatus, DebuggerUpdate } from "@efftui/debugger/DebugAuthority.ts"
 import { DebuggeeState } from "@efftui/debugger/EffectDebugger.ts"
 import { tuiConsumer } from "@efftui/session/consumer.ts"
 import { checkoutSession, checkoutUrl, debugLayers, debugOver } from "@efftui/testing/debug-session.ts"
@@ -443,6 +442,11 @@ describe("foreign debugger claims, after this TUI's lease ended where it could n
   )
 })
 
+const unnumbered = (holder: Consumer): DebuggerUpdate => ({
+  status: { ...runningAt(1, holder), leaseGeneration: Option.none(), authorityId: Option.none() },
+  change: DebuggerChange.cases.Attached.make({ holder, foundPauseOnDefects: false })
+})
+
 describe("foreign debugger claims, in a session that reports no lease generations or authority", () => {
   it.effect("a lease under this TUI's label is its own and another TUI's lease is a claim", () =>
     Effect.gen(function* () {
@@ -455,11 +459,6 @@ describe("foreign debugger claims, in a session that reports no lease generation
             Effect.succeed({ ...attachedUnder(1), leaseGeneration: Option.none(), authorityId: Option.none() })
         })
       )
-
-      const unnumbered = (holder: Consumer): DebuggerUpdate => ({
-        status: { ...runningAt(1, holder), leaseGeneration: Option.none(), authorityId: Option.none() },
-        change: DebuggerChange.cases.Attached.make({ holder, foundPauseOnDefects: false })
-      })
 
       yield* Effect.gen(function* () {
         const actor = yield* createEffectActor(sessionMachine)

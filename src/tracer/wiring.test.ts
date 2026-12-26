@@ -189,7 +189,9 @@ describe("syncTracerChannels: the Waterfall's trace", () => {
 
         actor.subscribe({
           next: ({ context }) => {
-            if (context.waterfallTrace !== onRequest.context.waterfallTrace) MutableRef.increment(retold)
+            if (context.waterfallTrace !== onRequest.context.waterfallTrace) {
+              MutableRef.increment(retold)
+            }
           }
         })
         waterfall.send({ type: "VIEWPORT.RESIZED", columns: 80, rows: 20 })

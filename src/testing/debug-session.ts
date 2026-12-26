@@ -1,23 +1,17 @@
 import { BunCrypto } from "@effect/platform-bun"
 import { DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream } from "effect"
 
-import { appLayerOn, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import { DebugControl } from "@efftui/debug/control.ts"
 import { CurrentSession } from "@efftui/debugger/CurrentSession.ts"
-import { type Consumer, DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
+import type { Consumer } from "@efftui/debugger/DebugAuthority.ts"
 import { InspectorUrl } from "@efftui/debugger/InspectorClient.ts"
 import { serveConsumer } from "@efftui/session/consumer.ts"
 import { remoteOverSession } from "./remote-session.ts"
-import {
-  DebuggeeState,
-  FiberId,
-  RemoteObjectId,
-  RemoteValue,
-  SpanFrame,
-  type DebugSession,
-  type FiberInfo,
-  type Variable
-} from "@efftui/debugger/EffectDebugger.ts"
+import { DebuggeeState, FiberId, RemoteObjectId, RemoteValue, SpanFrame } from "@efftui/debugger/EffectDebugger.ts"
+import type { DebugSession, FiberInfo, Variable } from "@efftui/debugger/EffectDebugger.ts"
 
 export const raisedAt = { path: "/home/someone/projects/shop/src/payment.ts", line: 84, column: 12 }
 
@@ -144,7 +138,9 @@ export const attachedTo = (
       const control = yield* DebugControl
       const { attachmentGeneration } = yield* control.attach(checkoutUrl)
 
-      if (pauseOnDefects) yield* control.setPauseOnDefects({ attachmentGeneration, enabled: true })
+      if (pauseOnDefects) {
+        yield* control.setPauseOnDefects({ attachmentGeneration, enabled: true })
+      }
     }).pipe(Effect.orDie)
   )
 

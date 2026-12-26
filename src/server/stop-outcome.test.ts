@@ -17,14 +17,14 @@ for (const variant of ["Completed", "Failed"] as const) {
   for (const { field, other } of [
     { field: "port", other: { port: 1 } },
     { field: "id", other: { id: InstanceId.make("foreign") } },
-    { field: "pid", other: { pid: Pid.make(12346) } }
+    { field: "pid", other: { pid: Pid.make(12_346) } }
   ]) {
     it.live(`a ${variant} outcome with another ${field} is refused and retained`, () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const port = yield* freePort
         const { home, within } = yield* ensureHome(port)
-        const session = { port, id: InstanceId.make("current"), pid: Pid.make(12345) }
+        const session = { port, id: InstanceId.make("current"), pid: Pid.make(12_345) }
         const foreign = { ...session, ...other }
         const file = stateFile(home, "sessions", `${port}.current.stop.json`)
 
@@ -53,7 +53,7 @@ it.live("a Failed outcome cannot carry an export failure from another session", 
     const fs = yield* FileSystem.FileSystem
     const port = yield* freePort
     const { home, within } = yield* ensureHome(port)
-    const session = { port, id: InstanceId.make("current"), pid: Pid.make(12345) }
+    const session = { port, id: InstanceId.make("current"), pid: Pid.make(12_345) }
 
     const failure = new SessionStopFailed({
       ...session,
@@ -80,7 +80,7 @@ it.live("a corrupt outcome is a typed state failure and stays on disk", () =>
     const fs = yield* FileSystem.FileSystem
     const port = yield* freePort
     const { home, within } = yield* ensureHome(port)
-    const session = { port, id: InstanceId.make("current"), pid: Pid.make(12345) }
+    const session = { port, id: InstanceId.make("current"), pid: Pid.make(12_345) }
     const file = stateFile(home, "sessions", `${port}.current.stop.json`)
 
     yield* fs.makeDirectory(stateFile(home, "sessions"), { recursive: true })
@@ -98,7 +98,7 @@ it.live("matching outcomes are private, atomic, consumed once and leave another 
     const fs = yield* FileSystem.FileSystem
     const port = yield* freePort
     const { home, within } = yield* ensureHome(port)
-    const session = { port, id: InstanceId.make("current"), pid: Pid.make(12345) }
+    const session = { port, id: InstanceId.make("current"), pid: Pid.make(12_345) }
     const other = { ...session, id: InstanceId.make("other") }
     const file = stateFile(home, "sessions", `${port}.current.stop.json`)
     const foreign = stateFile(home, "sessions", `${port}.other.stop.json`)

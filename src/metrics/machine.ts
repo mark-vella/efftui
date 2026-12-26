@@ -268,12 +268,16 @@ export const metricsMachine = setupEffect({
     "REQUEST.READY": (args, enq) => {
       const { requests } = args.context
 
-      if (args.event.seq < requests.submitted || args.event.seq >= requests.next) return undefined
+      if (args.event.seq < requests.submitted || args.event.seq >= requests.next) {
+        return undefined
+      }
 
       const stored = { ...requests, pending: HashMap.set(requests.pending, args.event.seq, args.event.request) }
       const run = releasable(stored)
 
-      for (const { request } of run) enq(args.actions.submitRequest, { ...args, params: request })
+      for (const { request } of run) {
+        enq(args.actions.submitRequest, { ...args, params: request })
+      }
 
       return {
         context: {

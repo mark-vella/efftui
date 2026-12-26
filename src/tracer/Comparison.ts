@@ -1,7 +1,8 @@
 import { Array, Data, Duration, Function, Option } from "effect"
 
 import * as SpanTree from "./SpanTree.ts"
-import { operations, type Latency } from "./OperationStats.ts"
+import { operations } from "./OperationStats.ts"
+import type { Latency } from "./OperationStats.ts"
 
 type EndedSpan = {
   readonly spanId: string
@@ -26,8 +27,11 @@ const endedByName: (tree: SpanTree.SpanTree) => ReadonlyMap<string, ReadonlyArra
         const ended = { spanId: node.spanId, nanos }
         const group = byName.get(name)
 
-        if (group === undefined) byName.set(name, [ended])
-        else group.push(ended)
+        if (group === undefined) {
+          byName.set(name, [ended])
+        } else {
+          group.push(ended)
+        }
       }
     }
 

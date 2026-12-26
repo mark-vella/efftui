@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, Deferred, Duration, Effect, Option, Result, Stream } from "effect"
 import { DevTools } from "effect/devtools"
 
@@ -11,7 +12,6 @@ import { counter, frequency, gauge, histogram, observedHistogram, summary } from
 import {
   chartsAfter,
   listOf,
-  type MetricsSection,
   reach,
   sendAll,
   startListening,
@@ -19,7 +19,9 @@ import {
   startMetricsSection,
   treeAfter
 } from "@efftui/testing/metrics-section.ts"
-import { metricsMachine, type MetricsEvent } from "./machine.ts"
+import type { MetricsSection } from "@efftui/testing/metrics-section.ts"
+import { metricsMachine } from "./machine.ts"
+import type { MetricsEvent } from "./machine.ts"
 import { MetricsPoller } from "./poller.ts"
 import { PollingStatus } from "./polling.ts"
 import { TreeRow } from "./tree.ts"

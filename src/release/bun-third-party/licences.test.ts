@@ -44,7 +44,7 @@ describe("Bun runtime licence identifiers", () => {
         Array.map(
           [
             "MIT */",
-            'GPL-2.0+ OR BSD-3-Clause\\n"',
+            String.raw`GPL-2.0+ OR BSD-3-Clause\n"`,
             "(BSD-2-Clause AND libpng-2.0) */",
             "GPL-3.0-or-later WITH Autoconf-exception-3.0",
             '"Apache-2.0 OR MIT"',

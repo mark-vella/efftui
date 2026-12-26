@@ -1,5 +1,6 @@
 import { Effect } from "effect"
-import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity"
+import { AsyncResult } from "effect/reactivity"
+import type { Atom, AtomRegistry } from "effect/reactivity"
 
 import { forwardValues } from "@efftui/app/atoms.ts"
 import { currentFiberChannel, debugFactsAtom, debugSession, defectCheckChannel } from "./atoms.ts"

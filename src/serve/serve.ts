@@ -17,7 +17,8 @@ import {
 import { stateDirectory } from "@efftui/app/state-directory.ts"
 import { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import { DebugAuthority } from "@efftui/debugger/DebugAuthority.ts"
-import { answersAs, namesSession, readSessionRecord, type SessionRecord } from "@efftui/server/record.ts"
+import { answersAs, namesSession, readSessionRecord } from "@efftui/server/record.ts"
+import type { SessionRecord } from "@efftui/server/record.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import * as SessionServer from "@efftui/server/SessionServer.ts"
 import { SessionStopFailed, StopOutcome, writeStopOutcome } from "@efftui/server/stop-outcome.ts"
@@ -94,7 +95,9 @@ const recognizeIncumbent = Effect.fn("Serve.recognizeIncumbent")(function* (port
 })
 
 const roleOf = Effect.fn("Serve.role")(function* (session: SessionEndpoint["Service"]) {
-  if (session.published) return Role.Owner()
+  if (session.published) {
+    return Role.Owner()
+  }
 
   const path = yield* Path.Path
   const found = yield* readSessionRecord(session.port).pipe(Effect.orElseSucceed(() => Option.none<SessionRecord>()))
@@ -139,7 +142,9 @@ const exportOnStop = Effect.gen(function* () {
   const writes = yield* SessionWrites
   const tree = yield* store.tree
 
-  if (HashMap.isEmpty(tree.nodes)) return yield* Effect.logInfo("Stopped with no spans; nothing exported")
+  if (HashMap.isEmpty(tree.nodes)) {
+    return yield* Effect.logInfo("Stopped with no spans; nothing exported")
+  }
 
   yield* writes.exportSession(serveConsumer).pipe(
     Effect.catchTags({
@@ -157,7 +162,9 @@ const collect = Effect.fnUntraced(
     const authority = yield* DebugAuthority
     const writes = yield* SessionWrites
 
-    if (agentControl) yield* authority.setAgentControl({ enabled: true, by: serveConsumer })
+    if (agentControl) {
+      yield* authority.setAgentControl({ enabled: true, by: serveConsumer })
+    }
 
     yield* writes.startServer(serveConsumer).pipe(Effect.ignore)
     yield* recordLost(session)

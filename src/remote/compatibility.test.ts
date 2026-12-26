@@ -39,7 +39,9 @@ const incompatibleWire = Effect.fnUntraced(function* (fault: "snapshot" | "event
               )
             }
 
-            if (!request.url.endsWith("/api/events")) return Effect.succeed(response)
+            if (!request.url.endsWith("/api/events")) {
+              return Effect.succeed(response)
+            }
 
             const bytes = response.stream.pipe(
               Stream.decodeText,

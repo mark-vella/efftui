@@ -2,17 +2,12 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import type { TestRendererSetup } from "@opentui/core/testing"
 import { Array, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
 
-import { appLayerOn, appLayerWith, type AppLayer } from "@efftui/app/runtime.ts"
+import { appLayerOn, appLayerWith } from "@efftui/app/runtime.ts"
+import type { AppLayer } from "@efftui/app/runtime.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
-import {
-  DebuggeeState,
-  FiberNotFound,
-  InstrumentationFailed,
-  RemoteValue,
-  type FiberId,
-  type Variable
-} from "@efftui/debugger/EffectDebugger.ts"
+import { DebuggeeState, FiberNotFound, InstrumentationFailed, RemoteValue } from "@efftui/debugger/EffectDebugger.ts"
+import type { FiberId, Variable } from "@efftui/debugger/EffectDebugger.ts"
 import { Terminal } from "@efftui/terminal/Terminal.ts"
 import { contrast } from "@efftui/theme/contrast.ts"
 import type { BuiltInThemeId } from "@efftui/theme/catalog.ts"
@@ -23,9 +18,9 @@ import {
   noticeRow,
   press,
   pressLeader,
-  startSession,
-  type Key
+  startSession
 } from "@efftui/testing/app-session.ts"
+import type { Key } from "@efftui/testing/app-session.ts"
 import {
   checkoutFibers,
   checkoutSession,
@@ -38,7 +33,7 @@ import { attachArmed, awaitPausedSession, showFocused } from "@efftui/testing/po
 
 setDefaultTimeout(Duration.toMillis(Duration.seconds(20)))
 
-const squeezed = (row: string) => row.replace(/(\S) {2,}/g, "$1  ").trimEnd()
+const squeezed = (row: string) => row.replaceAll(/(\S) {2,}/g, "$1  ").trimEnd()
 
 const rowsOf = (setup: TestRendererSetup, title: string) => Array.map(framedRows(setup, title), squeezed)
 
@@ -76,7 +71,9 @@ const inOrder = async <A, B>(items: ReadonlyArray<A>, f: (item: A) => Promise<B>
   })
 
 const pressAll = async (setup: TestRendererSetup, keys: ReadonlyArray<Key>) => {
-  for (const key of keys) await press(setup, key)
+  for (const key of keys) {
+    await press(setup, key)
+  }
 }
 
 const panes = [

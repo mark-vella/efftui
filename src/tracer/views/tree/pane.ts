@@ -3,16 +3,8 @@ import { Array, Option } from "effect"
 import * as Details from "@efftui/ui/details.ts"
 import type { Split } from "@efftui/ui/layout-budget.ts"
 import type { RowWindow } from "@efftui/ui/overflow.ts"
-import {
-  cursorIndex,
-  detailsOf,
-  detailsRows,
-  layoutOf,
-  rowsOf,
-  selectedRow,
-  visibleRows,
-  type TracerContext
-} from "./machine.ts"
+import { cursorIndex, detailsOf, detailsRows, layoutOf, rowsOf, selectedRow, visibleRows } from "./machine.ts"
+import type { TracerContext } from "./machine.ts"
 import type { TracerRow } from "./rows.ts"
 
 export type TracerPane = {

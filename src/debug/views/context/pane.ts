@@ -13,11 +13,11 @@ import {
   hint,
   paneDetails,
   prose,
-  valueLines,
-  type PaneText,
-  type SelectedPath
+  valueLines
 } from "@efftui/debug/details.ts"
-import { panelPane, type DetailsOf, type PanelContext } from "@efftui/debug/panel.ts"
+import type { PaneText, SelectedPath } from "@efftui/debug/details.ts"
+import { panelPane } from "@efftui/debug/panel.ts"
+import type { DetailsOf, PanelContext } from "@efftui/debug/panel.ts"
 import { knownChildren, NodeChildren } from "@efftui/debug/tree.ts"
 
 export const noSourceLocation = "Services have no source location"

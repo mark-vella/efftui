@@ -1,13 +1,17 @@
 import { describe, expect } from "bun:test"
-import { createEffectActor, send, waitFor, type EffectActor } from "@xstate/effect"
+import { createEffectActor, send, waitFor } from "@xstate/effect"
+import type { EffectActor } from "@xstate/effect"
 import { Array, ConfigProvider, Effect, Layer, Option } from "effect"
 
 import { CommandRequest, CommandRequests } from "@efftui/commands/CommandRequests.ts"
 import { AppConfig } from "@efftui/config/AppConfig.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
-import { builtInThemes, type ThemeId } from "./catalog.ts"
-import { themeMachine, type ThemeEvent } from "./machine.ts"
-import { pickerView, shownTheme, themeEntries, type ThemeEntry } from "./picker.ts"
+import { builtInThemes } from "./catalog.ts"
+import type { ThemeId } from "./catalog.ts"
+import { themeMachine } from "./machine.ts"
+import type { ThemeEvent } from "./machine.ts"
+import { pickerView, shownTheme, themeEntries } from "./picker.ts"
+import type { ThemeEntry } from "./picker.ts"
 import { ThemeState } from "./ThemeState.ts"
 
 type ThemeActor = EffectActor<typeof themeMachine>

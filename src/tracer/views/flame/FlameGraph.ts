@@ -1,7 +1,8 @@
 import { Array, BigInt, Duration, Equivalence, Exit, Function, Number, Option, Order, Record, String } from "effect"
 
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
-import { uncovered, unionLength, type Interval } from "@efftui/tracer/Intervals.ts"
+import { uncovered, unionLength } from "@efftui/tracer/Intervals.ts"
+import type { Interval } from "@efftui/tracer/Intervals.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 
 export type FlameNode = {
@@ -152,7 +153,9 @@ const spanFlames = new WeakMap<SpanTree.SpanNode, SpanFlame>()
 const spanFlame = (tree: SpanTree.SpanTree, node: SpanTree.SpanNode, now: bigint): SpanFlame => {
   const known = spanFlames.get(node)
 
-  if (known !== undefined && (known.settled || known.now === now)) return known
+  if (known !== undefined && (known.settled || known.now === now)) {
+    return known
+  }
 
   const children = Array.map(SpanTree.nodes(tree, node.children), (child) => spanFlame(tree, child, now))
   const own = ownTime(SpanTree.status(node), Array.getSomes(Array.map(children, ({ interval }) => interval)), now)
@@ -189,7 +192,9 @@ const allTracesGraphs = new WeakMap<SpanTree.SpanTree, FlameGraph & { readonly n
 const allTracesGraph = (tree: SpanTree.SpanTree, now: bigint): FlameGraph => {
   const known = allTracesGraphs.get(tree)
 
-  if (known !== undefined && (known.settled || known.now === now)) return known
+  if (known !== undefined && (known.settled || known.now === now)) {
+    return known
+  }
 
   const traces = Array.map(SpanTree.nodes(tree, tree.roots), (root) => spanFlame(tree, root, now))
   const children = mergedByName(Array.map(traces, ({ flame }) => flame))

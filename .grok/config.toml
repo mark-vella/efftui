@@ -1,0 +1,3 @@
+[mcp_servers.traits]
+command = "bun"
+args = [ "x", "traits" ]

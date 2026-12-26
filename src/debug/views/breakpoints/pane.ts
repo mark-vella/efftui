@@ -11,12 +11,11 @@ import {
   paneDetails,
   prose,
   shortLocation,
-  valueLines,
-  type PaneText,
-  type RowDetails,
-  type SelectedPath
+  valueLines
 } from "@efftui/debug/details.ts"
-import { panelPane, type DetailsOf } from "@efftui/debug/panel.ts"
+import type { PaneText, RowDetails, SelectedPath } from "@efftui/debug/details.ts"
+import { panelPane } from "@efftui/debug/panel.ts"
+import type { DetailsOf } from "@efftui/debug/panel.ts"
 import { PauseNotice } from "@efftui/debug/pause.ts"
 import { NodeChildren, NodeSubject } from "@efftui/debug/tree.ts"
 import type { SourceLocation } from "@efftui/editor/SourceLocation.ts"
@@ -136,7 +135,9 @@ const revealedDetails = (context: BreakpointsContext, path: SelectedPath, column
 const valueDetails =
   (context: BreakpointsContext) =>
   (path: SelectedPath, columns: number): RowDetails => {
-    if (path.rows.length > 1) return nestedDetails(path, "A property", columns)
+    if (path.rows.length > 1) {
+      return nestedDetails(path, "A property", columns)
+    }
 
     return NodeSubject.guards.PauseOnDefects(path.root.node.subject)
       ? settingDetails(context, columns)

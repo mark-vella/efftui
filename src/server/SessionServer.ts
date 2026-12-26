@@ -1,7 +1,8 @@
 import packageJson from "#package.json" with { type: "json" }
 import * as BunHttpPlatform from "@effect/platform-bun/BunHttpPlatform"
 import * as BunHttpServer from "@effect/platform-bun/BunHttpServer"
-import { type Config, Context, Effect, FileSystem, Layer, Path } from "effect"
+import { Context, Effect, FileSystem, Layer, Path } from "effect"
+import type { Config } from "effect"
 import { SecureRandom } from "effect/crypto"
 import { Etag, HttpRouter, HttpServer, HttpServerError } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"

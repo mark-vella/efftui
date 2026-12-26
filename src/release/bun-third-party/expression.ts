@@ -32,7 +32,9 @@ const term = (lexemes: ReadonlyArray<string>, at: number): Option.Option<Parsed>
     )
   }
 
-  if (!isIdentifier(first)) return Option.none()
+  if (!isIdentifier(first)) {
+    return Option.none()
+  }
 
   const exception = lexemes[at + 2]
 

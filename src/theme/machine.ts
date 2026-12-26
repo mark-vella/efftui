@@ -72,7 +72,9 @@ export const themeMachine = setupEffect({
           const theme = kept(args.context)
           const submitted = closing(args.context, theme)
 
-          if (submitted !== undefined && theme !== args.context.selected) enq(args.actions.requestSave, args)
+          if (submitted !== undefined && theme !== args.context.selected) {
+            enq(args.actions.requestSave, args)
+          }
 
           return submitted
         },

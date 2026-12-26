@@ -1,9 +1,11 @@
 import { Array, Number, Option } from "effect"
 
 import { padEndToCells, padStartToCells } from "@efftui/ui/display-text.ts"
-import { type MetricView, typeGlyphs } from "@efftui/metrics/metric-view.ts"
+import { typeGlyphs } from "@efftui/metrics/metric-view.ts"
+import type { MetricView } from "@efftui/metrics/metric-view.ts"
 import { tagText } from "@efftui/metrics/text.ts"
-import { type Row, run } from "@efftui/metrics/Run.ts"
+import { run } from "@efftui/metrics/Run.ts"
+import type { Row } from "@efftui/metrics/Run.ts"
 import { fitted } from "./BarChart.ts"
 import { sparkline } from "./Sparkline.ts"
 

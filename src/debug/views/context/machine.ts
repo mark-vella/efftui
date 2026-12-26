@@ -14,9 +14,9 @@ import {
   PanelEvents,
   PanelFields,
   toggledNode,
-  withTree,
-  type PanelContext
+  withTree
 } from "@efftui/debug/panel.ts"
+import type { PanelContext } from "@efftui/debug/panel.ts"
 import { RemoteNodeRequest, treeOf, variableNodes, withLoaded } from "@efftui/debug/tree.ts"
 import { contextDetails, noSourceLocation } from "./pane.ts"
 

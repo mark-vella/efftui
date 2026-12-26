@@ -112,7 +112,9 @@ type Scale = "standard" | "compact" | "scientific"
 const scaleOf = (value: number | bigint): Scale => {
   const magnitude = roundedMagnitude(value)
 
-  if (magnitude >= 1e15 || (magnitude > 0 && magnitude < 1e-4)) return "scientific"
+  if (magnitude >= 1e15 || (magnitude > 0 && magnitude < 1e-4)) {
+    return "scientific"
+  }
 
   return magnitude >= 1e6 ? "compact" : "standard"
 }
@@ -149,7 +151,9 @@ const formatMean: Format = (value) => meanFormat.format(value)
 const compactMeanFrom = 1e3
 
 const formatCompactMean: Format = (value) => {
-  if (scaleOf(value) !== "standard") return formatCompactNumber(value)
+  if (scaleOf(value) !== "standard") {
+    return formatCompactNumber(value)
+  }
 
   return roundedMagnitude(value) >= compactMeanFrom ? formatInCompactNotation(value) : zeroOr(formatMean)(value)
 }
