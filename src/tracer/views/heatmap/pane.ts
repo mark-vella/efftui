@@ -9,7 +9,7 @@ import type { NumberedLine } from "@efftui/ui/numbered-lines.ts"
 import * as HeatmapChart from "./HeatmapChart.ts"
 import type { Segment } from "./HeatmapChart.ts"
 import * as LatencyGrid from "./LatencyGrid.ts"
-import * as Machine from "./machine.ts"
+import * as State from "./state.ts"
 
 export type HeatmapPane = {
   readonly layout: Split
@@ -20,18 +20,18 @@ export type HeatmapPane = {
   readonly detailsTop: number
 }
 
-export const heatmapPane = (context: Machine.HeatmapContext): HeatmapPane => {
-  const maybeGrid = Machine.gridOf(context)
-  const scope = HeatmapChart.scopeText(Machine.filterOf(context), maybeGrid)
-  const details = Machine.detailsOf(context)
-  const detailsTop = Details.shownOffset(context.detailsScroll, details.full.length, Machine.detailsRows(context))
-  const area = Machine.chartAreaOf(context.body)
-  const layout = split(context.body, "cell")
+export const heatmapPane = (state: State.HeatmapState): HeatmapPane => {
+  const maybeGrid = State.gridOf(state)
+  const scope = HeatmapChart.scopeText(State.filterOf(state), maybeGrid)
+  const details = State.detailsOf(state)
+  const detailsTop = Details.shownOffset(state.detailsScroll, details.full.length, State.detailsRows(state))
+  const area = State.chartAreaOf(state.body)
+  const layout = split(state.body, "cell")
 
   return Option.match(maybeGrid, {
     onNone: () => ({ layout, scope, chart: [], footer: [], details, detailsTop }),
     onSome: (latencyGrid) => {
-      const cursor = Machine.cursorCell(latencyGrid, context.cursor)
+      const cursor = State.cursorCell(latencyGrid, state.cursor)
 
       return {
         layout,

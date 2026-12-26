@@ -1,8 +1,6 @@
 import * as Array from "effect/Array"
 import * as MutableRef from "effect/MutableRef"
-import * as Option from "effect/Option"
 import * as Record from "effect/Record"
-import * as Schema from "effect/Schema"
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry"
 import type { RefObject } from "react"
 import { transition } from "xstate"
@@ -11,15 +9,13 @@ import type { SnapshotFrom } from "xstate"
 import { appMachine, topMode } from "@efftui/app/machine.ts"
 import type { AppEvent, Mode, Pane } from "@efftui/app/machine.ts"
 import type { MountedPanes } from "@efftui/app/panes.ts"
-import { SurfaceId } from "@efftui/app/surfaces.ts"
-import { switchesViews, ViewId } from "@efftui/app/views.ts"
-import { commands, detailsCopyOwners, detailsOwners, selectionOwners } from "@efftui/commands/atoms.ts"
-import type { DetailsScroll, SelectionCommand } from "@efftui/commands/atoms.ts"
+import type { SurfaceId } from "@efftui/app/surfaces.ts"
+import { switchesViews } from "@efftui/app/views.ts"
+import type { ViewId } from "@efftui/app/views.ts"
+import { commands } from "@efftui/commands/atoms.ts"
 import type { CommandsEvent } from "@efftui/commands/machine.ts"
 import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
 import type { ThemeEvent } from "@efftui/theme/machine.ts"
-import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
-import type { HeatmapEvent } from "@efftui/tracer/views/heatmap/machine.ts"
 import type { KeyEvent, Renderable, ScrollBoxRenderable, ScrollUnit } from "@opentui/core"
 import type { CommandContext, Keymap } from "@opentui/keymap"
 import {
@@ -69,12 +65,6 @@ const layerConditions = {
   }
 >
 
-const surfaceOf = (context: KeyContext) => Schema.decodeUnknownOption(SurfaceId)(context.data[dataKeys.surface])
-
-const viewOf = (context: KeyContext) => Schema.decodeUnknownOption(ViewId)(context.data[dataKeys.view])
-
-const detailsFocused = (context: KeyContext) => context.data[dataKeys.focus] === "details"
-
 const commandsIn = (layer: LayerName) =>
   Array.flatMap(Record.toEntries(CommandMap), ([name, id]) =>
     Array.contains(Definitions[name].layers, layer) ? [id] : [],
@@ -104,11 +94,6 @@ const appEventSender = (keymap: AppKeymap, panes: MountedPanes, actor: AppActor)
   }
 }
 
-const ownerOf = <A>(owners: Record<SurfaceId, Partial<Record<ViewId, A>>>, context: KeyContext) =>
-  Option.flatMap(Option.all({ surface: surfaceOf(context), view: viewOf(context) }), ({ surface, view }) =>
-    Option.fromNullishOr(owners[surface][view]),
-  )
-
 const commandRuns = (
   registry: AtomRegistry.AtomRegistry,
   sendApp: (event: AppEvent) => void,
@@ -117,30 +102,7 @@ const commandRuns = (
 ) => {
   const send = (event: AppEvent) => () => sendApp(event)
   const publish = (command: CommandId) => () => panes.publish(command)
-  const sendHeatmap = (event: HeatmapEvent) => () => registry.set(heatmap.send, event)
   const sendTheme = (event: ThemeEvent) => () => registry.set(themes.send, event)
-
-  const sendSelection = (id: CommandId, command: SelectionCommand) => (context: KeyContext) =>
-    Option.match(ownerOf(selectionOwners, context), {
-      onNone: publish(id),
-      onSome: (owner) => registry.set(owner, command),
-    })
-
-  const copyValue = (context: KeyContext) =>
-    ownerOf(detailsCopyOwners, context).pipe(
-      Option.filter(() => detailsFocused(context)),
-      Option.match({
-        onNone: () => sendSelection("selection.copy", { type: "VALUE.COPY" })(context),
-        onSome: (owner) => registry.set(owner, { type: "DETAILS.COPY" }),
-      }),
-    )
-
-  const scrollDetails = (id: CommandId, event: DetailsScroll) => (context: KeyContext) =>
-    Option.match(ownerOf(detailsOwners, context), {
-      onNone: publish(id),
-      onSome: (owner) => registry.set(owner, event),
-    })
-
   const sendCommands = (event: CommandsEvent) => () => registry.set(commands.send, event)
   const goTo = (surface: SurfaceId) => send({ type: "SURFACE.SELECT", surface })
   const scrollHelp = (delta: number, unit: ScrollUnit) => () => helpScroll.current?.scrollBy(delta, unit)
@@ -158,8 +120,8 @@ const commandRuns = (
     "mode.pop": send({ type: "MODE.POP" }),
     "pane.next": send({ type: "PANE.NEXT" }),
     "pane.prev": send({ type: "PANE.PREV" }),
-    "details.down": scrollDetails("details.down", { type: "DETAILS.SCROLL_DOWN" }),
-    "details.up": scrollDetails("details.up", { type: "DETAILS.SCROLL_UP" }),
+    "details.down": publish("details.down"),
+    "details.up": publish("details.up"),
     "surface.next": send({ type: "SURFACE.NEXT" }),
     "surface.prev": send({ type: "SURFACE.PREV" }),
     "view.next": send({ type: "VIEW.NEXT" }),
@@ -187,8 +149,8 @@ const commandRuns = (
       send({ type: "MODE.POP" })()
     },
     "session.export": sendCommands({ type: "SESSION.EXPORT" }),
-    "selection.copy": copyValue,
-    "selection.reveal": sendSelection("selection.reveal", { type: "LOCATION.REVEAL" }),
+    "selection.copy": publish("selection.copy"),
+    "selection.reveal": publish("selection.reveal"),
     "server.start": publish("server.start"),
     "server.stop": publish("server.stop"),
     "server.toggle": publish("server.toggle"),
@@ -207,13 +169,13 @@ const commandRuns = (
     "operations.top": publish("operations.top"),
     "operations.sort": publish("operations.sort"),
     "operations.reverse": publish("operations.reverse"),
-    "heatmap.left": sendHeatmap({ type: "CURSOR.LEFT" }),
-    "heatmap.down": sendHeatmap({ type: "CURSOR.DOWN" }),
-    "heatmap.up": sendHeatmap({ type: "CURSOR.UP" }),
-    "heatmap.right": sendHeatmap({ type: "CURSOR.RIGHT" }),
-    "heatmap.busiest": sendHeatmap({ type: "CURSOR.BUSIEST" }),
-    "heatmap.filter": sendHeatmap({ type: "FILTER.NEXT" }),
-    "heatmap.filter-back": sendHeatmap({ type: "FILTER.PREVIOUS" }),
+    "heatmap.left": publish("heatmap.left"),
+    "heatmap.down": publish("heatmap.down"),
+    "heatmap.up": publish("heatmap.up"),
+    "heatmap.right": publish("heatmap.right"),
+    "heatmap.busiest": publish("heatmap.busiest"),
+    "heatmap.filter": publish("heatmap.filter"),
+    "heatmap.filter-back": publish("heatmap.filter-back"),
     "metric.next": publish("metric.next"),
     "chart.next": publish("chart.next"),
     "chart.prev": publish("chart.prev"),

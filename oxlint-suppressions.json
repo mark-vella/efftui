@@ -9,11 +9,6 @@
       "count": 1
     }
   },
-  "src/ui/DetailsRegion.tsx": {
-    "effectrc/no-manual-tagged-type": {
-      "count": 1
-    }
-  },
   "src/ui/SafeText.tsx": {
     "effectrc/no-inline-disable": {
       "count": 2

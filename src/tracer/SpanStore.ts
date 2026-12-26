@@ -11,7 +11,6 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 
 import { Telemetry } from "@efftui/devtools/domain.ts"
 import type { SessionRequestFailed } from "@efftui/session/error.ts"
-import { createEffectEventStreamLogic } from "@xstate/effect"
 
 import * as SpanTree from "./SpanTree.ts"
 
@@ -73,9 +72,6 @@ export const spanStoreLayer = Layer.effect(
 /** The store's `trees`, each handed to `warm` first, for work done ahead of the frame that shows it. */
 export const storeTrees = (warm: (tree: SpanTree.SpanTree) => void = Function.constVoid) =>
   Stream.unwrap(SpanStore.useSync((store) => store.trees.pipe(Stream.tap((tree) => Effect.sync(() => warm(tree))))))
-
-export const treeChanges = (warm?: (tree: SpanTree.SpanTree) => void) =>
-  createEffectEventStreamLogic(storeTrees(warm).pipe(Stream.map((tree) => ({ type: "TREE.CHANGED" as const, tree }))))
 
 const tickInterval = Duration.millis(100)
 

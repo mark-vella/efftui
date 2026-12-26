@@ -1,7 +1,6 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import type * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
 import * as Schema from "effect/Schema"
 
@@ -51,27 +50,6 @@ export const commandRequestsLayer = Layer.effect(
     })
   }),
 )
-
-const NoPayload = Schema.Struct({})
-
-/** The copy and reveal events of a pane's machine. */
-export const selectionEvents = { "VALUE.COPY": NoPayload, "LOCATION.REVEAL": NoPayload }
-
-/**
- * The Effect actions a pane's machine declares to answer its copy and reveal events with what `selected` finds under
- * the cursor of the context it has when it handles them.
- */
-export const selectionActions = <PaneContext>(selected: (context: PaneContext) => Option.Option<Selected>) => {
-  const requesting =
-    (request: (maybeSelected: Option.Option<Selected>) => CommandRequest) =>
-    (args: { readonly context: PaneContext }) =>
-      CommandRequests.use((requests) => requests.request(request(selected(args.context))))
-
-  return {
-    requestCopy: requesting((maybeSelected) => CommandRequest.cases.Copy.make({ selected: maybeSelected })),
-    requestReveal: requesting((maybeSelected) => CommandRequest.cases.Reveal.make({ selected: maybeSelected })),
-  }
-}
 
 /** Reports a failed session operation through the same notice as other commands, preserving its typed failure. */
 export const reportSessionFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

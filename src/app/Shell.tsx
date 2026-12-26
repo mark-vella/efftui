@@ -1,11 +1,9 @@
 import * as Match from "effect/Match"
-import * as Option from "effect/Option"
 
 import { useAtomSuspense, useAtomValue } from "@effect/atom-react"
 import { activeClientAtom, clientCountAtom, serverAtom } from "@efftui/clients/atoms.ts"
 import { foreignClaimsAtom, sessionViewAtom } from "@efftui/debug/atoms.ts"
 import type { HelpScroll } from "@efftui/keymap/register.ts"
-import { HeatmapPane } from "@efftui/tracer/views/heatmap/HeatmapPane.tsx"
 import { AttachDialog } from "@efftui/ui/AttachDialog.tsx"
 import { ConfigProblem } from "@efftui/ui/ConfigProblem.tsx"
 import { HelpPanel } from "@efftui/ui/HelpPanel.tsx"
@@ -18,35 +16,9 @@ import { useTheme } from "@efftui/ui/use-theme.ts"
 
 import { Header } from "./Header.tsx"
 import { PanesSlot } from "./PanesSlot.tsx"
-import { focusAtom, modeAtom, sessionLinkAtom, surfaceAtom, viewsAtom } from "./atoms.ts"
-import type { Mode, Pane } from "./machine.ts"
-import { shownPane } from "./panes.ts"
+import { modeAtom, sessionLinkAtom, surfaceAtom, viewsAtom } from "./atoms.ts"
+import type { Mode } from "./machine.ts"
 import type { MountedPanes } from "./panes.ts"
-import type { SurfaceId } from "./surfaces.ts"
-import type { CurrentViews } from "./views.ts"
-
-const TracerViews = ({ view, focus }: { readonly view: CurrentViews["tracer"]; readonly focus: Pane }) =>
-  Match.value(view).pipe(
-    Match.whenOr("tree", "operations", "waterfall", "flame", () => null),
-    Match.when("heatmap", () => <HeatmapPane focus={focus} />),
-    Match.exhaustive,
-  )
-
-const SurfacePane = ({
-  surface,
-  views,
-  focus,
-}: {
-  readonly surface: SurfaceId
-  readonly views: CurrentViews
-  readonly focus: Pane
-}) => {
-  return Match.value(surface).pipe(
-    Match.when("tracer", () => <TracerViews view={views.tracer} focus={focus} />),
-    Match.whenOr("clients", "metrics", "context", "span-stack", "fibers", "breakpoints", () => null),
-    Match.exhaustive,
-  )
-}
 
 const Overlay = ({ mode, helpScroll }: { readonly mode: Mode; readonly helpScroll: HelpScroll }) =>
   Match.value(mode).pipe(
@@ -65,7 +37,6 @@ export const Shell = ({
   readonly attachPanes: MountedPanes["attach"]
 }) => {
   const theme = useTheme()
-  const focus = useAtomSuspense(focusAtom).value
   const surface = useAtomSuspense(surfaceAtom).value
   const views = useAtomSuspense(viewsAtom).value
   const mode = useAtomSuspense(modeAtom).value
@@ -79,10 +50,7 @@ export const Shell = ({
   return (
     <box width="100%" height="100%" flexDirection="column" backgroundColor={theme.background}>
       <Header surface={surface} views={views} server={server} active={activeClient} clientCount={clientCount} />
-      <box flexGrow={1} flexDirection="row">
-        <PanesSlot attach={attachPanes} visible={Option.isSome(shownPane({ surface, views }))} />
-        <SurfacePane surface={surface} views={views} focus={focus} />
-      </box>
+      <PanesSlot attach={attachPanes} />
       <NoticeLine />
       <ConfigProblem />
       <StatusLine session={session} link={link} claims={claims} />
