@@ -177,6 +177,29 @@ for (const size of sizes) {
   }, 15_000)
 }
 
+test("a session that only needs a fresh snapshot shows no reconnect banner", async () => {
+  const scope = Scope.makeUnsafe()
+  const session = await AppSession.inScope(scope, startedSession(scope))
+  const remote = await AppSession.inScope(scope, remoteOver(session.endpoint, Ref.makeUnsafe(Option.none())))
+  const { setup } = await remote.pipe(appOver, AppSession.mountSession({ width: 120, height: 34, scope }))
+  const { connection } = Context.get(remote, RemoteSession.RemoteSession)
+
+  const reconnectingAfter = (reason: RemoteSession.Disconnect) =>
+    AppSession.inScope(
+      scope,
+      SubscriptionRef.set(connection, RemoteSession.RemoteConnection.Reconnecting({ reason, attempt: 1 })),
+    )
+
+  await AppSession.frameShowing(setup, "? help")
+  await reconnectingAfter(RemoteSession.Disconnect.Ended())
+  await AppSession.frameShowing(setup, "session connection lost")
+  await reconnectingAfter(RemoteSession.Disconnect.ResyncRequired())
+
+  const resyncing = await AppSession.frameWithout(setup, "session connection lost")
+
+  expect(bodyRow(resyncing)).toContain("┌─ Clients ─")
+}, 15_000)
+
 for (const size of sizes) {
   for (const state of ["Listening", "Stopped", "Failed"] as const) {
     test(`server facts initialize before showing ${state} at ${size.width}x${size.height}`, async () => {

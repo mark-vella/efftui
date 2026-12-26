@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "src/commands/machine.ts": {
-    "effectrc/no-dynamic-log-message": {
-      "count": 1
-    }
-  },
   "src/ui/SafeText.tsx": {
     "effectrc/no-inline-disable": {
       "count": 2

@@ -12,8 +12,6 @@ import type { MountedPanes } from "@efftui/app/panes.ts"
 import type { SurfaceId } from "@efftui/app/surfaces.ts"
 import { switchesViews } from "@efftui/app/views.ts"
 import type { ViewId } from "@efftui/app/views.ts"
-import { commands } from "@efftui/commands/atoms.ts"
-import type { CommandsEvent } from "@efftui/commands/machine.ts"
 import { themeEntriesAtom, themes } from "@efftui/theme/atoms.ts"
 import type { ThemeEvent } from "@efftui/theme/machine.ts"
 import type { KeyEvent, Renderable, ScrollBoxRenderable, ScrollUnit } from "@opentui/core"
@@ -103,7 +101,6 @@ const commandRuns = (
   const send = (event: AppEvent) => () => sendApp(event)
   const publish = (command: CommandId) => () => panes.publish(command)
   const sendTheme = (event: ThemeEvent) => () => registry.set(themes.send, event)
-  const sendCommands = (event: CommandsEvent) => () => registry.set(commands.send, event)
   const goTo = (surface: SurfaceId) => send({ type: "SURFACE.SELECT", surface })
   const scrollHelp = (delta: number, unit: ScrollUnit) => () => helpScroll.current?.scrollBy(delta, unit)
 
@@ -148,7 +145,7 @@ const commandRuns = (
       sendTheme({ type: "PICKER.CANCEL" })()
       send({ type: "MODE.POP" })()
     },
-    "session.export": sendCommands({ type: "SESSION.EXPORT" }),
+    "session.export": publish("session.export"),
     "selection.copy": publish("selection.copy"),
     "selection.reveal": publish("selection.reveal"),
     "server.start": publish("server.start"),

@@ -259,7 +259,7 @@ it.live("a lease the TUI lost while its event stream was down makes a later leas
 
     const leased = yield* reach(tui, (shown) => Option.isSome(shown.status.controller))
 
-    expect(foreignClaims(leased)).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
+    expect(foreignClaims(leased)).toEqual([ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true })])
   }),
 )
 

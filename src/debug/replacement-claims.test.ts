@@ -75,7 +75,7 @@ describe("foreign debugger claims, after the session is replaced by another unde
         expect([own.status.leaseGeneration, copied.leaseGeneration]).toEqual([ownLease, ownLease])
         expect(foreignClaims(own)).toEqual([])
         expect([foreignClaims(replaced), heldElsewhere(replaced)]).toEqual([
-          [ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })],
+          [ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true })],
           true,
         ])
       }),
@@ -113,7 +113,9 @@ describe("foreign debugger claims, after the session is replaced by another unde
         const answered = yield* reach(tui, (session) => session.phase === "ready")
 
         expect(copied.leaseGeneration).toEqual(ownLease)
-        expect(foreignClaims(answered)).toEqual([ForeignClaim.Lease({ claimant: tuiConsumer, ownLabel: true })])
+        expect(foreignClaims(answered)).toEqual([
+          ForeignClaim.cases.Lease.make({ claimant: tuiConsumer, ownLabel: true }),
+        ])
       }),
     15_000,
   )
@@ -135,7 +137,7 @@ describe("foreign debugger claims, after the session is replaced by another unde
 
         expect(foreignClaims(own)).toEqual([])
         expect(foreignClaims(replaced)).toEqual([
-          ForeignClaim.AgentControl({ claimant: tuiConsumer, ownLabel: true, enabled: true }),
+          ForeignClaim.cases.AgentControl.make({ claimant: tuiConsumer, ownLabel: true, enabled: true }),
         ])
       }),
     15_000,

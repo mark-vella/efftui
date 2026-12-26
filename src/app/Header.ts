@@ -1,0 +1,198 @@
+import * as Array from "effect/Array"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
+import * as Subscription from "effect/ui/Subscription"
+import * as UiSchema from "effect/ui/UiSchema"
+
+import * as OpenTui from "@effect/ui-opentui/OpenTui"
+import { ServerView } from "@efftui/clients/server-view.ts"
+import { ClientsView } from "@efftui/devtools/domain.ts"
+import type { CommandKeys } from "@efftui/keymap/command-keys.ts"
+import { CommandMap } from "@efftui/keymap/keybind.ts"
+import type { CommandId } from "@efftui/keymap/keybind.ts"
+import type { Theme } from "@efftui/theme/palette.ts"
+import { storeTrees } from "@efftui/tracer/SpanStore.ts"
+import * as SpanTree from "@efftui/tracer/SpanTree.ts"
+import { cellWidth, endEllipsis, plural } from "@efftui/ui/display-text.ts"
+import { headerRows } from "@efftui/ui/layout-budget.ts"
+import * as Shared from "@efftui/ui/shared.ts"
+import { safeText, textLine } from "@efftui/ui/text.ts"
+import type { Run } from "@efftui/ui/text.ts"
+import { TextAttributes } from "@opentui/core"
+
+import { SurfaceId, surfaceOrder, surfaces } from "./surfaces.ts"
+import { CurrentViews, switchesViews, views, viewsOf } from "./views.ts"
+
+const HeaderProps = Schema.Struct({
+  surface: SurfaceId,
+  views: CurrentViews,
+  server: Schema.Option(ServerView),
+  clients: ClientsView,
+})
+
+type HeaderProps = typeof HeaderProps.Type
+
+const HeaderMessage = UiSchema.TaggedEnum({ ChangedSpans: { traces: Schema.Int, reported: Schema.Int } })
+
+type Message = typeof HeaderMessage.Type
+
+type HeaderModel = typeof HeaderModel.Type
+
+const HeaderModel = Schema.Struct({ traces: Schema.Int, reported: Schema.Int })
+
+const spanChanges = Subscription.make(
+  "SpanStore.trees",
+  storeTrees().pipe(
+    Stream.map((tree) => {
+      const { traces, reported } = SpanTree.spanCounts(tree)
+
+      return HeaderMessage.ChangedSpans({ traces, reported })
+    }),
+  ),
+)
+
+type H = OpenTui.H<Message>
+
+const VIEW_SEPARATOR = " · "
+
+const legendOf = (keys: CommandKeys, first: CommandId, second: CommandId, label: string) =>
+  Array.join(
+    [...Array.getSomes([Option.fromUndefinedOr(keys[first]), Option.fromUndefinedOr(keys[second])]), label],
+    " ",
+  )
+
+const serverState = (theme: Theme) =>
+  ServerView.match({
+    Initializing: () => ({ color: theme.textMuted, text: "server initializing" }),
+    Stopped: () => ({ color: theme.warning, text: "server stopped" }),
+    Starting: (starting) => ({ color: theme.info, text: `server starting on :${starting.port}` }),
+    Listening: (listening) => ({ color: theme.success, text: `server listening on :${listening.port}` }),
+    Failed: (failed) => ({ color: theme.error, text: `server failed on :${failed.port}` }),
+  })
+
+const BRAND = " efftui "
+
+const SEPARATOR = " · "
+
+const fittingSegments = (segments: ReadonlyArray<string>, room: number) =>
+  Array.reduce(segments, { kept: Array.empty<string>(), left: room }, (fitting, segment) => {
+    const cells = cellWidth(SEPARATOR) + cellWidth(segment)
+
+    return cells <= fitting.left
+      ? { kept: [...fitting.kept, segment], left: fitting.left - cells }
+      : { kept: fitting.kept, left: 0 }
+  })
+
+const countSegments = (counts: HeaderModel) =>
+  counts.traces === 0 ? [] : [plural(counts.traces, "trace"), plural(counts.reported, "span")]
+
+const fewestClientCells = 6
+
+const activeClient = (view: ClientsView) =>
+  Option.flatMap(view.active, (id) => Array.findFirst(view.clients, (client) => client.id === id))
+
+const statusRow = (
+  h: H,
+  theme: Theme,
+  shown: { readonly props: HeaderProps; readonly counts: HeaderModel; readonly columns: number },
+) => {
+  const { server, clients } = shown.props
+
+  const state = Option.match(server, {
+    onNone: () => ({ color: theme.warning, text: "server state unknown" }),
+    onSome: serverState(theme),
+  })
+
+  const segments = [
+    ...(Option.exists(server, ServerView.isAnyOf(["Listening"])) ? [plural(clients.clients.length, "client")] : []),
+    ...countSegments(shown.counts),
+  ]
+
+  const fitting = fittingSegments(segments, shown.columns - cellWidth(BRAND) - 1 - cellWidth(state.text))
+  const clientRoom = fitting.left - cellWidth(SEPARATOR)
+
+  const maybeClient = activeClient(clients).pipe(
+    Option.map((client) => endEllipsis(client.name, clientRoom)),
+    Option.filter(() => clientRoom >= fewestClientCells),
+  )
+
+  return textLine(
+    h,
+    { fg: theme.textMuted },
+    { text: BRAND, fg: theme.primary, attributes: TextAttributes.BOLD },
+    " ",
+    ...Option.match(maybeClient, {
+      onNone: (): ReadonlyArray<Run> => [],
+      onSome: (name) => [{ text: `${name}${SEPARATOR}`, fg: theme.text }],
+    }),
+    { text: state.text, fg: state.color },
+    ...Array.map(fitting.kept, (segment) => `${SEPARATOR}${segment}`),
+  )
+}
+
+const legendRow = (h: H, theme: Theme, legend: string, runs: ReadonlyArray<Run>) =>
+  h.box
+    .style({ height: 1, flexShrink: 0, flexDirection: "row" })
+    .children(
+      safeText(h, { flexShrink: 1, wrapMode: "none", truncate: true, fg: theme.textMuted }, ...runs),
+      h.box.style({ flexGrow: 1 }),
+      safeText(h, { flexShrink: 0, wrapMode: "none", fg: theme.textMuted }, `${legend} `),
+    )
+
+const sectionRow = (h: H, theme: Theme, keys: CommandKeys, surface: SurfaceId) =>
+  legendRow(h, theme, legendOf(keys, CommandMap.surface_prev, CommandMap.surface_next, "section"), [
+    " ",
+    ...Array.map(surfaceOrder, (id): Run => {
+      const text = ` ${surfaces[id].sectionLabel} `
+
+      return id === surface ? { text, fg: theme.text, bg: theme.selection, attributes: TextAttributes.BOLD } : text
+    }),
+  ])
+
+const viewRow = (h: H, theme: Theme, keys: CommandKeys, props: HeaderProps) => {
+  const { surface } = props
+  const shown = props.views[surface]
+  const all = viewsOf(surface)
+  const switches = switchesViews(surface)
+  const stepLegend = legendOf(keys, CommandMap.view_next, CommandMap.view_prev, "view")
+  const legend = switches ? `${stepLegend} ${all.indexOf(shown) + 1}/${all.length}` : "only view"
+  const attributes = switches ? TextAttributes.BOLD | TextAttributes.UNDERLINE : TextAttributes.NONE
+
+  return legendRow(h, theme, legend, [
+    "   ",
+    ...Array.flatMap(all, (view, index): ReadonlyArray<Run> => {
+      const { title } = views[view]
+
+      return [index === 0 ? "" : VIEW_SEPARATOR, view === shown ? { text: title, fg: theme.accent, attributes } : title]
+    }),
+  ])
+}
+
+/** The rows above the panes: the server, its clients and the spans, then the sections, then the section's views. */
+export const Header = OpenTui.component({
+  name: "Header",
+  props: HeaderProps,
+  model: HeaderModel,
+  message: HeaderMessage,
+  reads: { theme: Shared.Palette, keys: Shared.CommandKeys, terminal: Shared.TerminalSize },
+}).make({
+  init: () => ({ traces: 0, reported: 0 }),
+  subscriptions: () => [spanChanges],
+  update: ($, message) =>
+    HeaderMessage.match(message, {
+      ChangedSpans: (change) => $.evolve({ traces: change.traces, reported: change.reported }),
+    }),
+  view: (h, model) => {
+    const { theme, keys, terminal } = h.reads
+
+    return h.box
+      .style({ height: headerRows, flexShrink: 0, flexDirection: "column" })
+      .children(
+        statusRow(h, theme, { props: h.props, counts: model, columns: terminal.columns }),
+        sectionRow(h, theme, keys, h.props.surface),
+        viewRow(h, theme, keys, h.props),
+        h.box.style({ height: 1, flexShrink: 0 }),
+      )
+  },
+})
