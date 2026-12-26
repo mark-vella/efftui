@@ -4,22 +4,23 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as TestClock from "effect/testing/TestClock"
+import * as TestHost from "effect/ui/testing/TestHost"
 
+import type { Viewport } from "@efftui/app/scroll.ts"
 import { commandRequestsLayer } from "@efftui/commands/CommandRequests.ts"
+import type { CommandId } from "@efftui/keymap/keybind.ts"
+import { componentHost, press, reach } from "@efftui/testing/component.ts"
 import { testEffect } from "@efftui/testing/effect-test.ts"
 import { SpanFeed, spanStores } from "@efftui/testing/remote-session.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
 import { noParent, someParent, span, spanJson, startedAt, succeededBetween, reported } from "@efftui/tracer/fixtures.ts"
 import * as Details from "@efftui/ui/details.ts"
-import { createEffectActor, send, waitFor } from "@xstate/effect"
-import type { EffectActor } from "@xstate/effect"
 
-import { flameMachine } from "./machine.ts"
-import type { FlameContext, FlameEvent } from "./machine.ts"
+import { FlameMessage, FlamePane } from "./FlamePane.ts"
 import { flamePane } from "./pane.ts"
-
-type FlameActor = EffectActor<typeof flameMachine>
+import type { FlameState } from "./state.ts"
+import * as State from "./state.ts"
 
 const at = (millis: number) => `${BigInt(millis) * 1_000_000n}`
 
@@ -49,34 +50,41 @@ const chain = Array.map(Array.range(0, 7), (depth) =>
   }),
 )
 
-const after = (actor: FlameActor, events: ReadonlyArray<FlameEvent>, settled: (context: FlameContext) => boolean) =>
-  Effect.forEach(events, (event) => send(actor, event), { concurrency: 1, discard: true }).pipe(
-    Effect.andThen(waitFor(actor, (snapshot) => settled(snapshot.context))),
-    Effect.map((snapshot) => snapshot.context),
-  )
+const mountPane = (active: boolean) =>
+  TestHost.mount(FlamePane, { focus: "main", active, waterfallTrace: Option.none() })
 
-const presses = (count: number, type: "BOX.CHILD" | "BOX.PARENT"): ReadonlyArray<FlameEvent> =>
-  Array.makeBy(count, () => ({ type }))
+type MountedPane = Effect.Success<ReturnType<typeof mountPane>>
+
+const setActive = (pane: MountedPane, active: boolean) =>
+  Effect.sync(() => pane.setProps({ focus: "main", active, waterfallTrace: Option.none() }))
+
+/** Presses the keys of `commands`, then waits until the pane satisfies `settled`. */
+const after = (pane: MountedPane, commands: ReadonlyArray<CommandId>, settled: (state: FlameState) => boolean) =>
+  press(...commands).pipe(Effect.andThen(reach(pane, settled)))
+
+const presses = (count: number, command: CommandId) => Array.makeBy(count, () => command)
+
+const resize = (pane: MountedPane, body: Viewport) =>
+  Effect.sync(() => pane.send(FlameMessage.ResizedBody({ body }))).pipe(
+    Effect.andThen(reach(pane, (state) => state.body.columns === body.columns)),
+  )
 
 const startFlame = Effect.fnUntraced(function* (messages: ReadonlyArray<SpanTree.Telemetry>, rows = 10) {
   yield* TestClock.adjust("12 millis")
   yield* ingestAll(messages)
 
-  const actor = yield* createEffectActor(flameMachine)
+  const pane = yield* mountPane(true)
 
-  yield* after(
-    actor,
-    [{ type: "PANE.SHOWN" }, { type: "VIEWPORT.RESIZED", columns: 40, rows }],
-    ({ tree, body }) => tree.roots.length > 0 && body.columns === 40,
-  )
+  yield* resize(pane, { columns: 40, rows })
+  yield* after(pane, [], ({ tree }) => tree.roots.length > 0)
 
-  return actor
+  return pane
 })
 
-const headerOf = (context: FlameContext): string => flamePane(context).title
+const headerOf = (state: FlameState): string => flamePane(state).title
 
-const lineText = (context: FlameContext, index: number) =>
-  Option.match(Array.get(flamePane(context).details.full, index), {
+const lineText = (state: FlameState, index: number) =>
+  Option.match(Array.get(flamePane(state).details.full, index), {
     onNone: () => "",
     onSome: Details.DetailLine.$match({
       Title: ({ text }) => text,
@@ -88,42 +96,44 @@ const lineText = (context: FlameContext, index: number) =>
     }),
   })
 
-const pathOf = (context: FlameContext): string => lineText(context, 0)
+const pathOf = (state: FlameState): string => lineText(state, 0)
 
-const rowTexts = (context: FlameContext) =>
-  Array.map(flamePane(context).rows, (row) =>
+const rowTexts = (state: FlameState) =>
+  Array.map(flamePane(state).rows, (row) =>
     Array.join(
       Array.map(row.runs, ({ text, fill }) => (fill === "selected" ? `[${text.trimEnd()}]` : text)),
       "",
     ).trimEnd(),
   )
 
-const totalFigure = (context: FlameContext): ReadonlyArray<string> =>
-  Array.filter(lineText(context, 1).split(" · "), (part) => part.startsWith("total"))
+const totalFigure = (state: FlameState): ReadonlyArray<string> =>
+  Array.filter(lineText(state, 1).split(" · "), (part) => part.startsWith("total"))
 
-const scrolled = (top: number) => (context: FlameContext) => context.detailsTop === top
+const reading = (state: FlameState) => [millisOf(state.now), totalFigure(state)]
+
+const scrolled = (top: number) => (state: FlameState) => state.detailsTop === top
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
-    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer))
+    const it = testEffect(Layer.mergeAll(layer, commandRequestsLayer).pipe(Layer.provideMerge(componentHost)))
 
-    describe("flameMachine", () => {
+    describe("flame pane", () => {
       it.effect(
         "when the trace t shows leaves the store, every trace shows, with the selection and zoom on their name paths",
         () =>
           Effect.gen(function* () {
-            const actor = yield* startFlame(request("first", 0))
+            const pane = yield* startFlame(request("first", 0))
 
             const zoomed = yield* after(
-              actor,
-              [{ type: "SCOPE.TOGGLE" }, { type: "BOX.CHILD" }, { type: "ZOOM.IN" }],
+              pane,
+              ["flame.scope", "flame.child", "flame.zoom"],
               ({ zoom }) => zoom.length === 1,
             )
 
             yield* ingestAll(laterRequests)
             yield* TestClock.adjust("100 millis")
 
-            const evicted = yield* after(actor, [], ({ tree }) => !Array.contains(tree.roots, "first"))
+            const evicted = yield* after(pane, [], ({ tree }) => !Array.contains(tree.roots, "first"))
 
             expect([headerOf(zoomed), pathOf(zoomed)]).toEqual(["Flame · trace request · zoomed", "db.query"])
             expect([headerOf(evicted), pathOf(evicted), evicted.zoom]).toEqual([
@@ -136,10 +146,10 @@ for (const { where, layer } of spanStores) {
 
       it.effect("rows scroll to keep the selection on screen when the icicle is deeper than the pane", () =>
         Effect.gen(function* () {
-          const actor = yield* startFlame(chain, 13)
+          const pane = yield* startFlame(chain, 13)
 
-          const deepest = yield* after(actor, presses(8, "BOX.CHILD"), ({ selected }) => selected.length === 8)
-          const top = yield* after(actor, presses(8, "BOX.PARENT"), ({ selected }) => selected.length === 0)
+          const deepest = yield* after(pane, presses(8, "flame.child"), ({ selected }) => selected.length === 8)
+          const top = yield* after(pane, presses(8, "flame.parent"), ({ selected }) => selected.length === 0)
 
           expect([rowTexts(deepest), rowTexts(top)]).toEqual([
             ["d4 · 10.0ms", "d5 · 10.0ms", "d6 · 10.0ms", "[d7 · 10.0ms]"],
@@ -155,53 +165,49 @@ for (const { where, layer } of spanStores) {
             yield* TestClock.adjust("12 millis")
             yield* ingestAll([span({ spanId: "job", name: "job", status: startedAt(at(0)) })])
 
-            const actor = yield* createEffectActor(flameMachine)
+            const pane = yield* mountPane(false)
 
-            const resized = (columns: number) =>
-              after(
-                actor,
-                [{ type: "VIEWPORT.RESIZED", columns, rows: 10 }],
-                (context) => context.body.columns === columns,
-              )
-
-            const reading = (context: FlameContext) => [
-              actor.getSnapshot().value,
-              millisOf(context.now),
-              totalFigure(context),
-            ]
-
-            yield* after(actor, [], ({ tree }) => tree.roots.length > 0)
-            yield* resized(40)
+            yield* after(pane, [], ({ tree }) => tree.roots.length > 0)
+            yield* resize(pane, { columns: 40, rows: 10 })
             yield* TestClock.adjust("1 second")
 
-            const hidden = yield* resized(41).pipe(Effect.map(reading))
+            const hidden = yield* resize(pane, { columns: 41, rows: 10 }).pipe(Effect.map(reading))
+
+            yield* setActive(pane, true)
 
             const shown = yield* after(
-              actor,
-              [{ type: "PANE.SHOWN" }, { type: "BOX.CHILD" }],
+              pane,
+              ["flame.child"],
               ({ selected, now }) => selected.length === 1 && millisOf(now) === 1012,
             ).pipe(Effect.map(reading))
 
             yield* TestClock.adjust("100 millis")
 
-            const ticked = yield* after(actor, [], ({ now }) => millisOf(now) > 1012).pipe(Effect.map(reading))
+            const ticked = yield* after(pane, [], ({ now }) => millisOf(now) > 1012).pipe(Effect.map(reading))
 
+            yield* setActive(pane, false)
+            yield* after(pane, [], () => true)
+            yield* TestClock.adjust("1 second")
+
+            const hiddenAgain = yield* resize(pane, { columns: 43, rows: 10 }).pipe(Effect.map(reading))
+
+            yield* setActive(pane, true)
+            yield* after(pane, [], ({ now }) => millisOf(now) === 2112)
             yield* ingestAll([span({ spanId: "job", name: "job", status: succeededBetween(at(0), at(1150)) })])
 
-            const ended = yield* waitFor(actor, (snapshot) => snapshot.matches({ shown: "still" })).pipe(
-              Effect.map(({ context }) => reading(context)),
-            )
+            const ended = yield* after(pane, [], (state) => !State.isLive(state)).pipe(Effect.map(reading))
 
             yield* TestClock.adjust("1 second")
 
-            const still = yield* resized(42).pipe(Effect.map(reading))
+            const still = yield* resize(pane, { columns: 42, rows: 10 }).pipe(Effect.map(reading))
 
-            expect([hidden, shown, ticked, ended, still]).toEqual([
-              ["hidden", 12, ["total 12.0ms+"]],
-              [{ shown: "ticking" }, 1012, ["total 1.01s+"]],
-              [{ shown: "ticking" }, 1112, ["total 1.11s+"]],
-              [{ shown: "still" }, 1112, ["total 1.15s"]],
-              [{ shown: "still" }, 1112, ["total 1.15s"]],
+            expect([hidden, shown, ticked, hiddenAgain, ended, still]).toEqual([
+              [12, ["total 12.0ms+"]],
+              [1012, ["total 1.01s+"]],
+              [1112, ["total 1.11s+"]],
+              [1112, ["total 1.11s+"]],
+              [2112, ["total 1.15s"]],
+              [2112, ["total 1.15s"]],
             ])
           }),
       )
@@ -210,32 +216,23 @@ for (const { where, layer } of spanStores) {
         "the details keep their scroll for one path and scope through tree changes and hide and show, and start over for another",
         () =>
           Effect.gen(function* () {
-            const actor = yield* startFlame([...request("first", 0), ...request("second", 20)])
-            yield* after(
-              actor,
-              [{ type: "BOX.CHILD" }, ...Array.makeBy(3, () => ({ type: "DETAILS.SCROLL_DOWN" as const }))],
-              scrolled(3),
-            )
+            const pane = yield* startFlame([...request("first", 0), ...request("second", 20)])
+            yield* after(pane, ["flame.child", ...presses(3, "details.down")], scrolled(3))
             yield* ingestAll(request("third", 40))
             yield* TestClock.adjust("100 millis")
 
-            const changed = yield* after(actor, [], ({ tree }) => tree.roots.length === 3)
+            const changed = yield* after(pane, [], ({ tree }) => tree.roots.length === 3)
 
-            const reshown = yield* after(actor, [{ type: "PANE.HIDDEN" }, { type: "PANE.SHOWN" }], () =>
-              actor.getSnapshot().matches("shown"),
-            )
+            yield* setActive(pane, false)
+            yield* setActive(pane, true)
 
-            const moved = yield* after(actor, [{ type: "BOX.CHILD" }], ({ selected }) => selected.length === 2)
+            const reshown = yield* after(pane, [], () => true)
 
-            yield* after(
-              actor,
-              [{ type: "BOX.PARENT" }, ...Array.makeBy(2, () => ({ type: "DETAILS.SCROLL_DOWN" as const }))],
-              scrolled(2),
-            )
+            const moved = yield* after(pane, ["flame.child"], ({ selected }) => selected.length === 2)
 
-            const rescoped = yield* after(actor, [{ type: "SCOPE.TOGGLE" }], ({ scope }) =>
-              TraceScope.guards.Trace(scope),
-            )
+            yield* after(pane, ["flame.parent", ...presses(2, "details.down")], scrolled(2))
+
+            const rescoped = yield* after(pane, ["flame.scope"], ({ scope }) => TraceScope.guards.Trace(scope))
 
             expect([changed.detailsTop, reshown.detailsTop, moved.detailsTop, rescoped.detailsTop]).toEqual([
               3, 3, 0, 0,

@@ -12,9 +12,7 @@ import { commandKeys, commandKeysAtom } from "@efftui/keymap/command-keys.ts"
 import { resolveKeybinds } from "@efftui/keymap/keybind.ts"
 import { registerAppKeymap } from "@efftui/keymap/register.ts"
 import { omarchyAtom, themes } from "@efftui/theme/atoms.ts"
-import { flame } from "@efftui/tracer/views/flame/atoms.ts"
 import { heatmap } from "@efftui/tracer/views/heatmap/atoms.ts"
-import { timeline } from "@efftui/tracer/views/waterfall/atoms.ts"
 import { syncTracerChannels, tracerViewActors } from "@efftui/tracer/wiring.ts"
 import type { CliRenderer, ScrollBoxRenderable } from "@opentui/core"
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
@@ -58,9 +56,7 @@ const mountOn = Effect.fn("mountApp")(function* (
   yield* waitFor(themeActor, (snapshot) => snapshot.matches("ready"))
   yield* AtomRegistry.getResult(registry, omarchyAtom).pipe(Effect.orDie)
 
-  yield* AtomRegistry.getResult(registry, timeline.actor)
   yield* AtomRegistry.getResult(registry, heatmap.actor)
-  yield* AtomRegistry.getResult(registry, flame.actor)
   yield* syncTracerChannels(registry)
 
   const config = yield* AtomRegistry.getResult(registry, appConfigAtom)

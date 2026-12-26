@@ -77,20 +77,7 @@ export const storeTrees = (warm: (tree: SpanTree.SpanTree) => void = Function.co
 export const treeChanges = (warm?: (tree: SpanTree.SpanTree) => void) =>
   createEffectEventStreamLogic(storeTrees(warm).pipe(Stream.map((tree) => ({ type: "TREE.CHANGED" as const, tree }))))
 
-export const stampedTreeChanges = (warm?: (tree: SpanTree.SpanTree) => void) =>
-  createEffectEventStreamLogic(
-    storeTrees(warm).pipe(
-      Stream.mapEffect((tree) =>
-        Effect.map(Clock.currentTimeNanos, (now) => ({ type: "TREE.CHANGED" as const, tree, now })),
-      ),
-    ),
-  )
-
 const tickInterval = Duration.millis(100)
 
 /** The time in nanoseconds, now and then every 100 ms, for a view that shows how long a span has run. */
 export const spanClock = Stream.fromEffectSchedule(Clock.currentTimeNanos, Schedule.spaced(tickInterval))
-
-export const clockTicks = createEffectEventStreamLogic(
-  spanClock.pipe(Stream.map((now) => ({ type: "CLOCK.TICKED" as const, now }))),
-)

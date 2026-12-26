@@ -171,6 +171,17 @@ test("j and v four times in one read open the Flame, and t shows the trace of th
   expect(await AppSession.frameShowing(setup, "Flame · trace")).toContain("Flame · trace poll")
 })
 
+test("j, v four times and t in one read open the Flame on the trace of the span j selected", async () => {
+  const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+  const setup = await copies.pipe(tracerWithTwoRoots, AppSession.startSession())
+
+  await AppSession.press(setup, "]")
+  await AppSession.frameShowing(setup, "2 spans")
+  await AppSession.pressInOneRead(setup, "jvvvvt")
+
+  expect(await AppSession.frameShowing(setup, "Flame · trace")).toContain("Flame · trace poll")
+})
+
 test("a stop in the read after a start stops the server, however close the two reads are", async () => {
   const setup = await AppSession.startSession(appLayerOn(0))
 

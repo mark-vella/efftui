@@ -15,9 +15,10 @@ import { ClientsPane } from "@efftui/clients/views/list/ClientsPane.ts"
 import { DebugSection } from "@efftui/debug/wiring.ts"
 import { KeyCommands, keyCommandsLayer } from "@efftui/keymap/KeyCommands.ts"
 import { MetricsSection } from "@efftui/metrics/wiring.ts"
+import { FlamePane } from "@efftui/tracer/views/flame/FlamePane.ts"
 import { OperationsPane } from "@efftui/tracer/views/operations/OperationsPane.ts"
 import { TracerEvents, TracerPane } from "@efftui/tracer/views/tree/TracerPane.ts"
-import { forwardSelectedSpan } from "@efftui/tracer/wiring.ts"
+import { WaterfallEvents, WaterfallPane } from "@efftui/tracer/views/waterfall/WaterfallPane.ts"
 import { crashedPane } from "@efftui/ui/crashed-pane.ts"
 import * as Shared from "@efftui/ui/shared.ts"
 import { BoxRenderable, CliRenderEvents } from "@opentui/core"
@@ -36,7 +37,7 @@ import { CurrentViews } from "./views.ts"
 
 const PanesProps = Schema.Struct({ surface: SurfaceId, views: CurrentViews, focus: Pane })
 
-const TracerPaneName = Schema.Literals(["tree", "operations"])
+const TracerPaneName = Schema.Literals(["tree", "operations", "waterfall", "flame"])
 
 /** The component that draws the current view, or none while a React view does. */
 export const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views">) =>
@@ -48,12 +49,19 @@ export const shownPane = (shown: Pick<typeof PanesProps.Type, "surface" | "views
     Match.exhaustive,
   )
 
+/** What one pane shows of another: the span under the Tree's cursor, and the trace the Waterfall has selected. */
+const PanesModel = Schema.Struct({
+  treeSpan: Schema.Option(Schema.String),
+  waterfallTrace: Schema.Option(Schema.String),
+})
+
+const PanesMessage = Schema.Union([TracerEvents, WaterfallEvents])
+
 const Panes = OpenTui.component({
   name: "Panes",
   props: PanesProps,
-  model: Schema.Null,
-  message: TracerEvents,
-  events: TracerEvents,
+  model: PanesModel,
+  message: PanesMessage,
   reads: { theme: Shared.Palette },
   // Bound children, so a pane keeps its state and its subscriptions while another view shows.
   children: (panes) => {
@@ -73,11 +81,22 @@ const Panes = OpenTui.component({
         props: { view: panes.props.views.metrics, focus, active: Option.contains(maybeShown, "metrics") },
       }),
       debug: Component.child(DebugSection, { props: { surface, focus } }),
+      waterfall: Component.child(WaterfallPane, {
+        props: { focus, active: Option.contains(maybeShown, "waterfall"), treeSpan: panes.model.treeSpan },
+        onEmit: (event) => event,
+      }),
+      flame: Component.child(FlamePane, {
+        props: { focus, active: Option.contains(maybeShown, "flame"), waterfallTrace: panes.model.waterfallTrace },
+      }),
     }
   },
 }).make({
-  init: () => null,
-  update: ($, event) => $.emit(event),
+  init: () => ({ treeSpan: Option.none(), waterfallTrace: Option.none() }),
+  update: ($, message) =>
+    Match.valueTags(message, {
+      SelectedSpan: ({ spanId }) => $.evolve({ treeSpan: spanId }),
+      SelectedTrace: ({ rootId }) => $.evolve({ waterfallTrace: rootId }),
+    }),
   view: (h) => {
     const fallback = (crash: AsyncResult.Failure<never, unknown>) => crashedPane({ h, theme: h.reads.theme, crash })
 
@@ -110,10 +129,7 @@ export const mountPanes = Effect.fn("mountPanes")(function* (options: {
   // Built in the app's scope: provided to the mount as layers, they would close as soon as it returned.
   const host = yield* Layer.build(Layer.mergeAll(OpenTuiHost.layerFromRenderer(renderer), keyCommandsLayer))
 
-  const root = yield* Renderer.mount(Panes, options.shown, container, {
-    head: false,
-    onEmit: forwardSelectedSpan(registry),
-  }).pipe(
+  const root = yield* Renderer.mount(Panes, options.shown, container, { head: false }).pipe(
     Effect.provideService(AtomRegistry.AtomRegistry, registry),
     Effect.provideContext(Context.merge(options.services, host)),
   )
