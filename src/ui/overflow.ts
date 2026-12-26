@@ -12,7 +12,10 @@ export type RowWindow = {
 }
 
 const selectedText = (window: RowWindow) =>
-  Option.toArray(Option.map(window.selected, (index) => `selected ${index + 1}`))
+  window.selected.pipe(
+    Option.map((index) => `selected ${index + 1}`),
+    Option.toArray,
+  )
 
 export const overflowHint = (window: RowWindow): string => {
   if (window.total === 0) {

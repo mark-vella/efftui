@@ -1,23 +1,26 @@
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
 
-import { appServices, remoteAppServices, selfWatchedServices, servicesConfiguredBy } from "@efftui/app/runtime.ts"
-import type { AppServices, RemoteServices } from "@efftui/app/runtime.ts"
+import * as AppRuntime from "@efftui/app/runtime.ts"
 import { AppConfig, Settings } from "@efftui/config/AppConfig.ts"
 import type { SessionConfig } from "@efftui/config/SessionConfig.ts"
 import { terminalRecordingLayer } from "@efftui/terminal/Terminal.ts"
 import type { Terminal } from "@efftui/terminal/Terminal.ts"
 
+const decodeSettings = Schema.decodeEffect(Settings)
+
 /** `file` decoded as if it were the config file, with no problem. */
 export const appConfigTestLayer = (file: typeof Settings.Encoded = {}) =>
   Layer.effect(
     AppConfig,
-    Schema.decodeEffect(Settings)(file).pipe(
+    decodeSettings(file).pipe(
       Effect.map((settings) => AppConfig.of({ settings, problem: Option.none() })),
       Effect.orDie,
     ),
@@ -25,15 +28,17 @@ export const appConfigTestLayer = (file: typeof Settings.Encoded = {}) =>
 
 const recordingTerminal = () => terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))
 
-const testServicesConfiguredBy = <A, E>(
-  services: Layer.Layer<A, E, Layer.Services<typeof appServices> | SessionConfig>,
-  config: Layer.Layer<AppConfig>,
-  terminal: Layer.Layer<Terminal>,
-) =>
-  servicesConfiguredBy(services, config, terminal).pipe(
+const testServicesConfiguredBy = <A, E>(options: {
+  readonly services: Layer.Layer<A, E, Layer.Services<typeof AppRuntime.appServices> | SessionConfig>
+  readonly config: Layer.Layer<AppConfig>
+  readonly terminal: Layer.Layer<Terminal>
+}) =>
+  AppRuntime.servicesConfiguredBy(options).pipe(
     Layer.provideMerge(Logger.layer([Logger.tracerLogger])),
     Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
   )
+
+type Configuration = [config: Layer.Layer<AppConfig>, terminal?: Layer.Layer<Terminal>]
 
 /**
  * The app's services configured by `config` and drawing on `terminal`, for tests: logs stay off the terminal and out
@@ -41,24 +46,28 @@ const testServicesConfiguredBy = <A, E>(
  * running the tests is used. The default terminal records copied text rather than writing it.
  */
 export const appLayerWith = (
-  config: Layer.Layer<AppConfig>,
-  terminal = recordingTerminal(),
-): Layer.Layer<AppServices> => testServicesConfiguredBy(appServices, config, terminal)
+  ...[config, terminal = recordingTerminal()]: Configuration
+): Layer.Layer<AppRuntime.AppServices> =>
+  testServicesConfiguredBy({ services: AppRuntime.appServices, config, terminal })
 
 /** `appLayerWith`, with the collection services `remote` reads from a session in another process. */
-export const remoteAppLayerWith = <A extends RemoteServices, E>(
-  remote: Layer.Layer<A, E>,
-  config: Layer.Layer<AppConfig>,
-  terminal = recordingTerminal(),
-): Layer.Layer<A | Exclude<AppServices, RemoteServices>, E> =>
-  testServicesConfiguredBy(remoteAppServices(remote), config, terminal)
+export const remoteAppLayerWith = <A extends AppRuntime.RemoteServices, E>(
+  ...[remote, config, terminal = recordingTerminal()]: [remote: Layer.Layer<A, E>, ...Configuration]
+): Layer.Layer<A | Exclude<AppRuntime.AppServices, AppRuntime.RemoteServices>, E> =>
+  testServicesConfiguredBy({ services: AppRuntime.remoteAppServices(remote), config, terminal })
 
 /** `appLayerWith` the default settings and the server on `port`. */
-export const appLayerOn = (port: number, terminal = recordingTerminal()): Layer.Layer<AppServices> =>
-  appLayerWith(appConfigTestLayer({ server: { port } }), terminal)
+export const appLayerOn: {
+  (terminal?: Layer.Layer<Terminal>): (port: number) => Layer.Layer<AppRuntime.AppServices>
+  (port: number, terminal?: Layer.Layer<Terminal>): Layer.Layer<AppRuntime.AppServices>
+} = Function.dual(
+  (args) => Predicate.isNumber(args[0]),
+  (...[port, terminal = recordingTerminal()]: [port: number, terminal?: Layer.Layer<Terminal>]) =>
+    appLayerWith(appConfigTestLayer({ server: { port } }), terminal),
+)
 
 /** `appLayerWith`, with the app traced by a DevTools client of its own server, as `selfWatchedAppLayer` is. */
 export const selfWatchedAppLayerWith = (
-  config: Layer.Layer<AppConfig>,
-  terminal = recordingTerminal(),
-): Layer.Layer<AppServices> => testServicesConfiguredBy(selfWatchedServices, config, terminal)
+  ...[config, terminal = recordingTerminal()]: Configuration
+): Layer.Layer<AppRuntime.AppServices> =>
+  testServicesConfiguredBy({ services: AppRuntime.selfWatchedServices, config, terminal })

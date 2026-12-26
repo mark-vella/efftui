@@ -74,34 +74,29 @@ describe("shared writes over HTTP", () => {
       Effect.gen(function* () {
         const port = yield* freePort
 
-        const { result, lines } = yield* withLogLines(
-          SessionApi.inSession(
-            Effect.gen(function* () {
-              const client = yield* SessionApi.apiClient
-              const started = yield* client.writes.startServer({ headers: asClaude })
+        const { result, lines } = yield* Effect.gen(function* () {
+          const client = yield* SessionApi.apiClient
+          const started = yield* client.writes.startServer({ headers: asClaude })
 
-              yield* connectMetricsApp(port, [counter("requests", 1)], { name: "first" })
-              yield* connectMetricsApp(port, [counter("requests", 2)], { name: "second" })
-              yield* clientsWhere(2)
+          yield* connectMetricsApp(port, [counter("requests", 1)], { name: "first" })
+          yield* connectMetricsApp(port, [counter("requests", 2)], { name: "second" })
+          yield* clientsWhere(2)
 
-              const selected = yield* client.writes.selectClient({
-                headers: asClaude,
-                payload: { clientId: ClientId.make(2) },
-              })
+          const selected = yield* client.writes.selectClient({
+            headers: asClaude,
+            payload: { clientId: ClientId.make(2) },
+          })
 
-              const polling = yield* client.writes.setPolling({
-                headers: { "x-efftui-consumer": { kind: "tui", name: "remote" } },
-                payload: { intervalMillis: 250 },
-              })
+          const polling = yield* client.writes.setPolling({
+            headers: { "x-efftui-consumer": { kind: "tui", name: "remote" } },
+            payload: { intervalMillis: 250 },
+          })
 
-              const reset = yield* client.writes.resetMetrics({ headers: {} })
-              const session = yield* client.session.session({ query: {} })
+          const reset = yield* client.writes.resetMetrics({ headers: {} })
+          const session = yield* client.session.session({ query: {} })
 
-              return { started, selected, polling, reset, session }
-            }),
-            { settings: { server: { port } } },
-          ),
-        )
+          return { started, selected, polling, reset, session }
+        }).pipe(SessionApi.inSession({ settings: { server: { port } } }), withLogLines)
 
         expect(result.started).toMatchObject({
           ingestStatus: Api.IngestStatus.cases.Listening.make({ port }),

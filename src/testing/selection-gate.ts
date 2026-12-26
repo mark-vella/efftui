@@ -19,12 +19,15 @@ export class SelectionGate extends Context.Service<
     readonly entered: Deferred.Deferred<void>
     readonly release: Deferred.Deferred<void>
   }
->()("efftui/testing/SelectionGate") {}
+>()("@markvella/efftui/testing/selection-gate/SelectionGate") {}
 
 export const selectionGateLayer = Layer.effect(
   SelectionGate,
   Effect.gen(function* () {
-    return SelectionGate.of({ entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() })
+    const entered = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+
+    return SelectionGate.of({ entered, release })
   }),
 )
 
@@ -37,8 +40,8 @@ const delayed = (gate: SelectionGate["Service"]) =>
       return DevToolsClients.of({
         ...clients,
         clients: clients.clients.pipe(
-          Stream.tap(({ active }) =>
-            Option.contains(active, ClientId.make(2))
+          Stream.tap((view) =>
+            Option.contains(view.active, ClientId.make(2))
               ? Deferred.succeed(gate.entered, undefined).pipe(Effect.andThen(Deferred.await(gate.release)))
               : Effect.void,
           ),
@@ -50,7 +53,9 @@ const delayed = (gate: SelectionGate["Service"]) =>
 export const gatedSelectionWith = (gate: SelectionGate["Service"]) =>
   Layer.mergeAll(devToolsClientsLayer, spanStoreLayer, metricsPollerLayer.pipe(Layer.provide(delayed(gate))))
 
-export const gatedSelection = Layer.unwrap(Effect.map(SelectionGate, gatedSelectionWith)).pipe(
+export const gatedSelection = SelectionGate.pipe(
+  Effect.map(gatedSelectionWith),
+  Layer.unwrap,
   Layer.provideMerge(selectionGateLayer),
 )
 
@@ -68,7 +73,7 @@ export const connectFirst = Effect.fnUntraced(function* (port: number) {
 
   yield* connectMetricsApp(port, [counter("first", 1)])
   yield* poller.changes.pipe(
-    Stream.filter(({ frame }) => Option.contains(frameClient(frame), ClientId.make(1))),
+    Stream.filter((state) => Option.contains(frameClient(state.frame), ClientId.make(1))),
     Stream.runHead,
   )
 })

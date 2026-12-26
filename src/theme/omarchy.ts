@@ -13,24 +13,25 @@ import * as String from "effect/String"
 import { RGBA, rgbToHex } from "@opentui/core"
 
 import { contrast } from "./contrast.ts"
-import { illegiblePairCount, legible, readsOn } from "./legible.ts"
+import * as Legible from "./legible.ts"
 import { HexColor } from "./palette.ts"
 import type { Theme } from "./palette.ts"
 
 const shortHex = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/
 
-const FileColor = Schema.optionalKey(
-  Schema.String.pipe(
-    Schema.decodeTo(
-      HexColor,
-      SchemaTransformation.transform({
-        decode: (color: string) => String.toLowerCase(color).replace(shortHex, "#$1$1$2$2$3$3"),
-        encode: Function.identity,
-      }),
-    ),
-    Schema.catchDecoding(() => Effect.succeedNone),
+const FileColor = Schema.String.pipe(
+  Schema.decodeTo(
+    HexColor,
+    SchemaTransformation.transform({
+      decode: (color: string) => String.toLowerCase(color).replace(shortHex, "#$1$1$2$2$3$3"),
+      encode: Function.identity,
+    }),
   ),
+  Schema.catchDecoding(() => Effect.succeedNone),
+  Schema.optionalKey,
 )
+
+type OmarchyColorsFile = typeof OmarchyColorsFile.Type
 
 const OmarchyColorsFile = Schema.Struct({
   background: FileColor,
@@ -71,8 +72,6 @@ const OmarchyColorsFile = Schema.Struct({
   color12: FileColor,
 })
 
-type OmarchyColorsFile = typeof OmarchyColorsFile.Type
-
 const ResolvedColors = Schema.Struct({
   background: HexColor,
   dark_background: HexColor,
@@ -108,17 +107,16 @@ const blend = (color: HexColor, alpha: number, base: HexColor) => {
   )
 }
 
-const resolve = (file: OmarchyColorsFile) =>
-  Option.map(
-    Option.all({
-      background: Option.fromUndefinedOr(file.background ?? file.bg ?? file.color0),
-      foreground: Option.fromUndefinedOr(file.foreground ?? file.fg ?? file.color7),
-      red: Option.fromUndefinedOr(file.red ?? file.color1),
-      green: Option.fromUndefinedOr(file.green ?? file.color2),
-      yellow: Option.fromUndefinedOr(file.yellow ?? file.color3),
-      blue: Option.fromUndefinedOr(file.blue ?? file.color4),
-    }),
-    (named) => {
+const resolvedColors = (file: OmarchyColorsFile) =>
+  Option.all({
+    background: Option.fromUndefinedOr(file.background ?? file.bg ?? file.color0),
+    foreground: Option.fromUndefinedOr(file.foreground ?? file.fg ?? file.color7),
+    red: Option.fromUndefinedOr(file.red ?? file.color1),
+    green: Option.fromUndefinedOr(file.green ?? file.color2),
+    yellow: Option.fromUndefinedOr(file.yellow ?? file.color3),
+    blue: Option.fromUndefinedOr(file.blue ?? file.color4),
+  }).pipe(
+    Option.map((named) => {
       const darkForeground = file.dark_foreground ?? file.dark_fg ?? file.color8 ?? named.foreground
 
       return {
@@ -136,8 +134,10 @@ const resolve = (file: OmarchyColorsFile) =>
         bright_yellow: file.bright_yellow ?? file.color11 ?? blend(white, 0.2, named.yellow),
         bright_blue: file.bright_blue ?? file.color12 ?? blend(white, 0.2, named.blue),
       }
-    },
+    }),
   )
+
+export type OmarchyColors = typeof OmarchyColors.Type
 
 /**
  * An Omarchy theme's `colors.toml`, with the keys it leaves out filled in as `omarchy-theme-color` fills them:
@@ -150,7 +150,7 @@ export const OmarchyColors = OmarchyColorsFile.pipe(
   Schema.decodeTo(ResolvedColors, {
     decode: SchemaGetter.transformEffect((file) =>
       Effect.fromOption(
-        resolve(file),
+        resolvedColors(file),
         () =>
           new SchemaIssue.InvalidValue({
             message:
@@ -162,8 +162,6 @@ export const OmarchyColors = OmarchyColorsFile.pipe(
   }),
 )
 
-export type OmarchyColors = typeof OmarchyColors.Type
-
 const minimumSelectionCandidateContrast = 1.1
 
 type SlotCandidates = {
@@ -171,17 +169,18 @@ type SlotCandidates = {
   readonly avoid: ReadonlyArray<HexColor>
 }
 
-const firstReadable = ({ choices, avoid }: SlotCandidates, backgrounds: Array.NonEmptyReadonlyArray<HexColor>) => {
-  const distinct = Array.difference(choices, avoid)
-  const pool = Array.isReadonlyArrayNonEmpty(distinct) ? distinct : choices
+const firstReadable = (candidates: SlotCandidates, backgrounds: Array.NonEmptyReadonlyArray<HexColor>) => {
+  const distinct = Array.difference(candidates.choices, candidates.avoid)
+  const pool = Array.isReadonlyArrayNonEmpty(distinct) ? distinct : candidates.choices
 
   const worstContrast = (color: HexColor) =>
-    Array.min(
-      Array.map(backgrounds, (background) => contrast(color, background)),
-      Order.Number,
+    Function.pipe(
+      backgrounds,
+      Array.map((background) => contrast(color, background)),
+      Array.min(Order.Number),
     )
 
-  return Array.findFirst(pool, readsOn(backgrounds)).pipe(
+  return Array.findFirst(pool, Legible.readsOn(backgrounds)).pipe(
     Option.getOrElse(() => Array.max(pool, Order.mapInput(Order.Number, worstContrast))),
   )
 }
@@ -192,7 +191,7 @@ const mostLegibleSelection = (palettes: Array.NonEmptyReadonlyArray<Theme>, fait
   return Array.min(
     palettes,
     Order.mapInput(Order.Tuple([Order.Number, Order.Number]), (palette): readonly [number, number] => [
-      illegiblePairCount(palette),
+      Legible.illegiblePairCount(palette),
       deviations(palette),
     ]),
   )
@@ -222,7 +221,7 @@ const aetherPalette = (colors: OmarchyColors): Theme => {
     selection: colors.selection,
     text: foreground,
     border: muted,
-    ...Record.map(slots, ({ choices }) => Array.headNonEmpty(choices)),
+    ...Record.map(slots, (slot) => Array.headNonEmpty(slot.choices)),
   }
 
   const withSelection = (selection: HexColor): Theme => ({
@@ -250,4 +249,4 @@ const aetherPalette = (colors: OmarchyColors): Theme => {
  * The palette for an Omarchy theme without its own Neovim colourscheme, from the colours aether.nvim v3 derives from
  * the theme's colours, made {@link legible}.
  */
-export const fromOmarchyColors = (colors: OmarchyColors): Theme => legible(aetherPalette(colors))
+export const fromOmarchyColors = (colors: OmarchyColors): Theme => Legible.legible(aetherPalette(colors))

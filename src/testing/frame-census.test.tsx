@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
+import * as Equal from "effect/Equal"
 import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import { act } from "react"
 
 import type { AppLayer } from "@efftui/app/runtime.ts"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import type { CapturedFrame } from "@opentui/core"
 import type { TestRendererSetup } from "@opentui/core/testing"
 
@@ -21,7 +23,7 @@ import {
   startSession,
 } from "./app-session.ts"
 import type { Key } from "./app-session.ts"
-import { censusApp, emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"
+import { censusApp, censusDirectory, emptyCensusApp, freezeSystemTime, thawSystemTime } from "./census-app.ts"
 import { onDisk } from "./disk.ts"
 
 const cellsOf = ({ cursor, cols, rows, lines }: CapturedFrame, setup: TestRendererSetup) => {
@@ -34,7 +36,7 @@ const cellsOf = ({ cursor, cols, rows, lines }: CapturedFrame, setup: TestRender
       Array.map(
         line.spans,
         (span, index) =>
-          `${row} ${Array.reduce(Array.take(line.spans, index), 0, (column, before) => column + before.width)} width ${span.width} fg ${span.fg.toInts().join(",")} bg ${span.bg.toInts().join(",")} attr ${span.attributes} ${JSON.stringify(span.text)}`,
+          `${row} ${Array.reduce(Array.take(line.spans, index), 0, (column, before) => column + before.width)} width ${span.width} fg ${span.fg.toInts().join(",")} bg ${span.bg.toInts().join(",")} attr ${span.attributes} ${jsonLiteral(span.text)}`,
       ),
     ),
   ].join("\n")
@@ -71,7 +73,7 @@ const recoloured = async (
   before: ReturnType<typeof colorsOf>,
   pass = 0,
 ): Promise<void> => {
-  if (JSON.stringify(colorsOf(setup, text)) !== JSON.stringify(before)) {
+  if (!Equal.equals(colorsOf(setup, text), before)) {
     return
   }
 
@@ -329,8 +331,6 @@ const writeFrame = (directory: string, file: string, frame: Frame) =>
         ),
     ),
   )
-
-const censusDirectory = Option.fromNullishOr(process.env["EFFTUI_FRAME_CENSUS_DIR"])
 
 const firstNumberOf = (session: Session) =>
   Array.reduce(

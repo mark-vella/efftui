@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test"
+import { describe, expect, expectTypeOf } from "bun:test"
 import * as Array from "effect/Array"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
@@ -29,15 +29,25 @@ import type { EffectActor } from "@xstate/effect"
 
 import { CommandRequest, CommandRequests, commandRequestsLayer } from "./CommandRequests.ts"
 import { commandsMachine } from "./machine.ts"
-import type { Notice } from "./machine.ts"
+import type { CommandsEvent, Notice } from "./machine.ts"
 import type { Selected } from "./selection.ts"
 
 type CommandsActor = EffectActor<typeof commandsMachine>
 
+/** The actor as a sender of events it does not declare. */
+type AnyEventSender = { send(event: { readonly type: string }): void }
+
 const location = { path: "/srv/app/src/main.ts", line: 12, column: 3 }
 
 const editorOpening = (program: string, opened = Ref.makeUnsafe<ReadonlyArray<SourceLocation>>([])) =>
-  Layer.succeed(Editor, Editor.of({ open: (at) => Ref.update(opened, Array.append(at)).pipe(Effect.as(program)) }))
+  Layer.succeed(
+    Editor,
+    Editor.of({
+      open: Effect.fn("Editor.open")((at: SourceLocation) =>
+        Ref.update(opened, Array.append(at)).pipe(Effect.as(program)),
+      ),
+    }),
+  )
 
 const exportedTo = (file: string, { spans, metrics } = { spans: 6, metrics: 2 }) =>
   Layer.mock(SessionWrites)({
@@ -95,14 +105,24 @@ const revealingNothingSelected = requested(CommandRequest.cases.Reveal.make({ se
 
 const savingTheme = (theme: ThemeId) => requested(CommandRequest.cases.SaveTheme.make({ theme }))
 
-const untilTheMachineIsIdle = Effect.sleep("20 millis")
+/** Completes `waiting` when the machine asks for its next command, just before the wait for one starts. */
+const requestsSignalling = (waiting: Deferred.Deferred<void>) =>
+  Layer.effect(
+    CommandRequests,
+    CommandRequests.useSync((requests) =>
+      CommandRequests.of({
+        ...requests,
+        next: Deferred.succeed(waiting, undefined).pipe(Effect.andThen(requests.next)),
+      }),
+    ),
+  )
 
 const exportNoticeShown = (snapshot: ReturnType<CommandsActor["getSnapshot"]>) =>
   Option.exists(snapshot.context.notice, ({ text }) => String.startsWith("Exported")(text))
 
 const savedAndReady =
   (saved: Ref.Ref<ReadonlyArray<ThemeId>>) => (snapshot: ReturnType<CommandsActor["getSnapshot"]>) =>
-    snapshot.matches("ready") && Array.isReadonlyArrayNonEmpty(Ref.getUnsafe(saved))
+    snapshot.matches("ready") && saved.pipe(Ref.getUnsafe, Array.isReadonlyArrayNonEmpty)
 
 const done = (text: string): Notice => ({ text: displayText(text), tone: "done" })
 
@@ -128,9 +148,15 @@ describe("commandsMachine", () => {
 
       return Effect.gen(function* () {
         const actor = yield* createEffectActor(commandsMachine)
+        const sender: AnyEventSender = actor
 
-        // @ts-expect-error the commands machine has no copy event
-        actor.send({ type: "VALUE.COPY", selected: selected(Option.some({ name: "sent", text: "sent" })) })
+        const copyEvent = {
+          type: "VALUE.COPY",
+          selected: selected(Option.some({ name: "sent", text: "sent" })),
+        } as const
+
+        expectTypeOf(copyEvent).not.toExtend<CommandsEvent>()
+        sender.send(copyEvent)
 
         const notice = yield* noticeAfter(actor, send(actor, { type: "SESSION.EXPORT" }))
 
@@ -160,7 +186,10 @@ describe("commandsMachine", () => {
       withServices({
         terminal: Layer.succeed(
           Terminal,
-          Terminal.of({ copy: () => Effect.fail(ClipboardUnavailable.make({})), handOver: (effect) => effect }),
+          Terminal.of({
+            copy: Effect.fn("Terminal.copy")(() => ClipboardUnavailable.make({}).pipe(Effect.fail)),
+            handOver: Effect.fn("Terminal.handOver")((effect) => effect),
+          }),
         ),
       }),
     ),
@@ -229,7 +258,11 @@ describe("commandsMachine", () => {
         const notice = yield* noticeAfter(actor, revealing(Result.succeed(location)))
 
         expect(notice).toEqual(failed(text))
-      }).pipe(withServices({ editor: Layer.succeed(Editor, Editor.of({ open: () => Effect.fail(error) })) })),
+      }).pipe(
+        withServices({
+          editor: Layer.succeed(Editor, Editor.of({ open: Effect.fn("Editor.open")(() => Effect.fail(error)) })),
+        }),
+      ),
     )
   }
 
@@ -255,11 +288,12 @@ describe("commandsMachine", () => {
     "while the machine waits for a command, an export sent in the same instant a copy is queued runs after the copy, and neither is lost",
     () => {
       const copies = Ref.makeUnsafe<ReadonlyArray<string>>([])
+      const waiting = Deferred.makeUnsafe<void>()
 
       return Effect.gen(function* () {
         const actor = yield* createEffectActor(commandsMachine)
 
-        yield* untilTheMachineIsIdle
+        yield* Deferred.await(waiting)
         yield* copying(Option.some({ name: "http.route", text: "/orders" }))
         yield* send(actor, { type: "SESSION.EXPORT" })
 
@@ -269,7 +303,7 @@ describe("commandsMachine", () => {
           copies: ["/orders"],
           notice: done("Exported 6 spans and 2 metrics to /state/exports/now.json"),
         })
-      }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }))
+      }).pipe(withServices({ terminal: terminalRecordingLayer(copies) }), Effect.provide(requestsSignalling(waiting)))
     },
   )
 
@@ -281,12 +315,13 @@ describe("commandsMachine", () => {
     const slowCopy = Layer.succeed(
       Terminal,
       Terminal.of({
-        copy: (text) =>
+        copy: Effect.fn("Terminal.copy")((text: string) =>
           Deferred.succeed(copyStarted, undefined).pipe(
             Effect.andThen(Deferred.await(copyMayFinish)),
             Effect.andThen(Ref.update(copies, Array.append(text))),
           ),
-        handOver: (effect) => effect,
+        ),
+        handOver: Effect.fn("Terminal.handOver")((effect) => effect),
       }),
     )
 
@@ -295,7 +330,7 @@ describe("commandsMachine", () => {
 
       yield* copying(Option.some({ name: "http.route", text: "/orders" }))
       yield* Deferred.await(copyStarted)
-      yield* untilTheMachineIsIdle
+      yield* waitFor(actor, (snapshot) => snapshot.matches("copying"))
       yield* send(actor, { type: "SESSION.EXPORT" })
       yield* Deferred.succeed(copyMayFinish, undefined)
 

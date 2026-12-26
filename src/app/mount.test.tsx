@@ -96,7 +96,7 @@ const PollBound = Duration.seconds(3)
 
 const DebuggeeBound = Duration.seconds(10)
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 const pollDeadline = () => DateTime.addDuration(DateTime.nowUnsafe(), PollBound)
 
@@ -312,7 +312,9 @@ const serving = (status: ServerStatus, appNames: ReadonlyArray<string> = []): Ap
 
 const withSpans = (messages: ReadonlyArray<Telemetry>): AppLayer =>
   Layer.effectDiscard(
-    SpanStore.use((store) => Effect.forEach(messages, (message) => store.ingest(reported(message)), { discard: true })),
+    SpanStore.use((store) =>
+      Effect.forEach(messages, (message) => store.ingest(reported(message)), { concurrency: 1, discard: true }),
+    ),
   ).pipe(Layer.provideMerge(appLayerOn(0)))
 
 const openTracer = (setup: TestRendererSetup) => press(setup, "]")
@@ -520,7 +522,7 @@ describe("app shell", () => {
       ...(await inOrder(Array.range(1, 7), async () => {
         await press(setup, "]")
 
-        return `${await sectionShown(setup)}: ${(await titleRow(setup))?.split("─")[1]?.trim()}`
+        return `${await sectionShown(setup)}: ${(await titleRow(setup))?.split("─")[1]?.trim() ?? "no title"}`
       })),
     ]
 
@@ -1693,7 +1695,7 @@ describe("tracer pane", () => {
     ])
     expect(tree).toEqual([
       expect.stringMatching(/^· live\.job {2}\S+\+ {2}RUNNING$/),
-      `· gone.job  ${frozen[0]}  LAST SEEN`,
+      `· gone.job  ${frozen[0] ?? "no duration"}  LAST SEEN`,
     ])
     expect(later[0]).toBe(frozen[0])
     expect(later[1]).not.toBe(frozen[1])
@@ -1704,7 +1706,7 @@ describe("tracer pane", () => {
       "1 last seen running",
     ])
     expect(bars).toEqual([
-      `· gone.job  ${frozen[0]}  LAST SEEN`,
+      `· gone.job  ${frozen[0] ?? "no duration"}  LAST SEEN`,
       expect.stringMatching(/^· live\.job {2}\S+\+ {2}RUNNING$/),
     ])
     expect((await framedPaneRows(setup, "Selected path · aggregate")).join("\n")).toContain(
@@ -1953,11 +1955,11 @@ describe("tracer pane", () => {
     await press(setup, "j")
     await press(setup, "TAB")
 
-    await stepWhile(
-      async () => !/http\.route +\/orders/.test(await settledFrame(setup)),
-      () => press(setup, "j"),
-      30,
-    )
+    await stepWhile({
+      more: async () => !/http\.route +\/orders/.test(await settledFrame(setup)),
+      step: () => press(setup, "j"),
+      maxSteps: 30,
+    })
 
     await frameWhere(setup, (frame) => /http\.route +\/orders/.test(frame))
 
@@ -2318,7 +2320,9 @@ const debugging = (
 ): AppLayer =>
   debugThrough(
     CurrentSession.of({
-      attach: () => attach.pipe(Effect.as({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) })),
+      attach: Effect.fn("CurrentSession.attach")(() =>
+        attach.pipe(Effect.as({ ...session, state: Stream.make(state).pipe(Stream.concat(Stream.never)) })),
+      ),
       detach,
     }),
   ).pipe(Layer.provideMerge(appLayerOn(0)))
@@ -2398,7 +2402,7 @@ describe("debug surfaces", () => {
 
     await attachTo(setup, url)
     await showSurface(setup, "x")
-    await debuggeeFrameWhere(setup, showingRow("demo/Inventory  Object"))
+    await debuggeeFrameWhere(setup, showingRow("@markvella/efftui/demo/debuggee/In… Object"))
     await debuggeeFrameWhere(setup, showingRow("(current)"))
     await debuggeeFrameWhere(setup, showing("Paused (other) at debuggee.ts:12:3."))
 
@@ -2406,10 +2410,10 @@ describe("debug surfaces", () => {
     expect(await titleRow(setup)).toContain("┌─ Effect Context · paused fiber ─")
     expect((await debugRows(setup))[0]).toBe("Paused (other) at debuggee.ts:12:3. Resume with ctrl+x d p.")
     expect((await detailsOf(setup, "Selected service")).slice(0, 2)).toEqual([
-      "demo/Inventory",
+      "@markvella/efftui/demo/debuggee/Inventory",
       "A service in the paused fiber's context.",
     ])
-    expect((await detailsOf(setup, "Selected service"))[5]).toMatch(/^Fiber {2}Fiber#\d+ \(current\)$/)
+    expect((await detailsOf(setup, "Selected service"))[6]).toMatch(/^Fiber {2}Fiber#\d+ \(current\)$/)
 
     await showSurface(setup, "s")
     await debuggeeFrameWhere(setup, showingRow("demo.restock  debuggee.ts:"))
@@ -2556,7 +2560,7 @@ describe("debug surfaces", () => {
     expect((await frameRows(setup))[17]).toMatch(/^└─+┘$/)
     expect((await frameRows(setup))[16]).toMatch(/^│rows \d+–\d+ of \d+ · ↑ \d+ above · selected \d+ +│$/)
     expect(await selectedPaneRow(setup)).not.toEqual(Option.none())
-    expect(await settledFrame(setup)).not.toContain("demo/Inventory")
+    expect(await settledFrame(setup)).not.toContain("@markvella/efftui/demo/debuggee")
   })
 
   test("an address that is not a ws:// URL fails in the pane and the status line", async () => {
@@ -2579,7 +2583,7 @@ describe("debug surfaces", () => {
   })
 
   test("a debugger conflict asks to free the program instead of starting one", async () => {
-    const { setup } = await startApp(140, 24, debugging(Effect.fail(DebuggerAlreadyAttached.make({}))))
+    const { setup } = await startApp(140, 24, DebuggerAlreadyAttached.make({}).pipe(Effect.fail, debugging))
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "b")
@@ -2600,7 +2604,7 @@ describe("debug surfaces", () => {
       reason: ForeignInstrumentation.make({ owner: Option.some("legacy-tool"), version: Option.some(0) }),
     })
 
-    const { setup } = await startApp(160, 24, debugging(Effect.fail(conflict)))
+    const { setup } = await startApp(160, 24, conflict.pipe(Effect.fail, debugging))
 
     await attachTo(setup, "ws://127.0.0.1:9229/debuggee")
     await showSurface(setup, "b")
@@ -2892,7 +2896,7 @@ describe("debug surfaces", () => {
     },
     {
       debug: "failed",
-      layer: () => debugging(Effect.fail(DebuggerAlreadyAttached.make({}))),
+      layer: () => DebuggerAlreadyAttached.make({}).pipe(Effect.fail, debugging),
       detach: false,
       focus: "main",
       segment: "debug failed",
@@ -2900,7 +2904,7 @@ describe("debug surfaces", () => {
     },
     {
       debug: "failed",
-      layer: () => debugging(Effect.fail(DebuggerAlreadyAttached.make({}))),
+      layer: () => DebuggerAlreadyAttached.make({}).pipe(Effect.fail, debugging),
       detach: false,
       focus: "details",
       segment: "debug failed",
@@ -2945,12 +2949,9 @@ describe("debug surfaces", () => {
 })
 
 const waterfallTitle = async (setup: TestRendererSetup) =>
-  Option.getOrElse(
-    Option.map(
-      Array.findFirst(await frameRows(setup), (row) => row.startsWith("┌─ Waterfall · ")),
-      (row) => row.slice(3).split(" ─")[0] ?? "",
-    ),
-    () => "",
+  Array.findFirst(await frameRows(setup), (row) => row.startsWith("┌─ Waterfall · ")).pipe(
+    Option.map((row) => row.slice(3).split(" ─")[0] ?? ""),
+    Option.getOrElse(() => ""),
   )
 
 const waterfall = async (setup: TestRendererSetup) => framedPaneRows(setup, await waterfallTitle(setup))

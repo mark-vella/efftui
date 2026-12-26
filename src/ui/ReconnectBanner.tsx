@@ -17,7 +17,9 @@ const lostConnection = (link: Option.Option<RemoteConnection>) =>
 export const ReconnectBanner = ({ link }: { readonly link: Option.Option<RemoteConnection> }) => {
   const theme = useTheme()
 
-  return Option.match(lostConnection(link), {
+  const lost = lostConnection(link)
+
+  return Option.match(lost, {
     onNone: () => null,
     onSome: ({ reason, attempt }) => (
       <box

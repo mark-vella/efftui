@@ -114,12 +114,12 @@ const saved = ({
   )
 
 const copyOf = (selected: Option.Option<Selected>) =>
-  Option.match(
-    Option.flatMap(selected, ({ copy }) => copy),
-    {
+  selected.pipe(
+    Option.flatMap(({ copy }) => copy),
+    Option.match({
       onNone: () => showing(failed("Nothing to copy here")),
       onSome: (input) => ({ target: "copying" as const, input }),
-    },
+    }),
   )
 
 const revealOf = (selected: Option.Option<Selected>) =>

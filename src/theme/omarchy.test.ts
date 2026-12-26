@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
 import { legible } from "./legible.ts"
 import { fromOmarchyColors, OmarchyColors } from "./omarchy.ts"
 import { Theme } from "./palette.ts"
 
-const decodeColors = Schema.decodeSync(OmarchyColors)
+const decodeColors = Function.flow(Schema.decodeResult(OmarchyColors), Result.getOrThrow)
 
-const decodeUnknownColors = Schema.decodeUnknownSync(OmarchyColors)
+const decodeUnknownColors = Function.flow(Schema.decodeUnknownResult(OmarchyColors), Result.getOrThrow)
+
+const decodeTheme = Function.flow(Schema.decodeResult(Theme), Result.getOrThrow)
 
 type ColorStrings = { readonly [Key in Exclude<keyof OmarchyColors, "accent">]: string } & {
   readonly accent: Option.Option<string>
@@ -170,7 +174,7 @@ describe("OmarchyColors", () => {
 
 describe("fromOmarchyColors", () => {
   test("turns a dark colors.toml into its aether-based palette from palettes.json, made legible", () => {
-    const aether = Schema.decodeSync(Theme)({
+    const aether = decodeTheme({
       background: "#060b1e",
       backgroundPanel: "#040816",
       selection: "#131a3a",
@@ -207,7 +211,7 @@ describe("fromOmarchyColors", () => {
   })
 
   test("turns a light colors.toml into its aether-based palette from palettes.json, made legible", () => {
-    const aether = Schema.decodeSync(Theme)({
+    const aether = decodeTheme({
       background: "#fafafa",
       backgroundPanel: "#ececec",
       selection: "#d0d0d0",

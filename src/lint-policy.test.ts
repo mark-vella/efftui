@@ -1,7 +1,8 @@
-import { describe, expect } from "bun:test"
+import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Predicate from "effect/Predicate"
@@ -29,6 +30,8 @@ const OxlintReport = Schema.fromJsonString(
     ),
   }),
 )
+
+const decodeOxlintReport = Schema.decodeEffect(OxlintReport)
 
 const referenceRulesTheFixturesBreak = [
   "effectrc/global-data",
@@ -90,25 +93,25 @@ const lint = Effect.fnUntraced(function* (
       fs
         .makeDirectory(path.dirname(path.join(dir, file)), { recursive: true })
         .pipe(Effect.andThen(fs.writeFileString(path.join(dir, file), source))),
-    { discard: true },
+    { concurrency: 1, discard: true },
   )
 
   const oxlint = yield* spawner.spawn(
     ChildProcess.make(
       path.join(repoRoot, "node_modules", ".bin", "oxlint"),
       ["-c", config, ...flags, "-f", "json", ...Record.keys(files)],
-      { cwd: dir },
+      { cwd: dir, forceKillAfter: "5 seconds" },
     ),
   )
 
   const output = yield* oxlint.stdout.pipe(Stream.decodeText(), Stream.mkString)
   const exitCode = yield* oxlint.exitCode
-  const report = yield* Schema.decodeEffect(OxlintReport)(output)
+  const report = yield* decodeOxlintReport(output)
 
   return {
     exitCode,
-    reported: report.diagnostics.flatMap((diagnostic) =>
-      diagnostic.labels.map((label) => ({
+    reported: Array.flatMap(report.diagnostics, (diagnostic) =>
+      Array.map(diagnostic.labels, (label) => ({
         file: diagnostic.filename,
         rule: `${diagnostic.code}:${label.span.line}`,
         line: label.span.line,
@@ -118,23 +121,25 @@ const lint = Effect.fnUntraced(function* (
   }
 }, Effect.scoped)
 
+type LintResult = Effect.Success<ReturnType<typeof lint>>
+
+type Finding = LintResult["reported"][number]
+
+const reportedAs = (describe: (finding: Finding) => string) => (result: LintResult) => ({
+  exitCode: result.exitCode,
+  reported: Array.map(result.reported, describe).toSorted(),
+})
+
+const fileAndRule = (finding: Finding) => `${finding.file} ${finding.rule}`
+
 const lintFiles = (files: Record.ReadonlyRecord<string, string>) =>
-  Effect.map(lint(files), ({ exitCode, reported }) => ({
-    exitCode,
-    reported: reported.map(({ file, rule }) => `${file} ${rule}`).toSorted(),
-  }))
+  lint(files).pipe(Effect.map(reportedAs(fileAndRule)))
 
 const lintTimers = (files: Record.ReadonlyRecord<string, string>) =>
-  Effect.map(lint(files, "tools/lint/raw-timers.json", ["-A", "all"]), ({ exitCode, reported }) => ({
-    exitCode,
-    reported: reported.map(({ file, rule }) => `${file} ${rule}`).toSorted(),
-  }))
+  lint(files, "tools/lint/raw-timers.json", ["-A", "all"]).pipe(Effect.map(reportedAs(fileAndRule)))
 
 const lintPolicy = (source: string, file = "src/policy.ts") =>
-  Effect.map(lint({ [file]: source }), ({ exitCode, reported }) => ({
-    exitCode,
-    reported: reported.map(({ rule }) => rule).toSorted(),
-  }))
+  lint({ [file]: source }).pipe(Effect.map(reportedAs((finding) => finding.rule)))
 
 const boundaryMessages = {
   otherView: "A view reads another view's fact through its section",
@@ -149,27 +154,28 @@ const boundaryOf = (message: string) =>
   )
 
 const lintBoundaries = (files: Record.ReadonlyRecord<string, string>) =>
-  Effect.map(lint(files), ({ exitCode, reported }) => ({
-    exitCode,
-    reported: reported.map(({ file, line, message }) => `${file}:${line} ${boundaryOf(message)}`).toSorted(),
-  }))
+  lint(files).pipe(
+    Effect.map(reportedAs((finding) => `${finding.file}:${finding.line} ${boundaryOf(finding.message)}`)),
+  )
 
 const rejected = ChildProcessSpawner.ExitCode(1)
 
+type RestrictedEntry = typeof RestrictedEntry.Type
+
 const RestrictedEntry = Schema.Struct({
-  name: Schema.optionalKey(Schema.String),
-  object: Schema.optionalKey(Schema.String),
-  property: Schema.optionalKey(Schema.String),
-  group: Schema.optionalKey(Schema.Array(Schema.String)),
-  regex: Schema.optionalKey(Schema.String),
-  importNames: Schema.optionalKey(Schema.Array(Schema.String)),
-  message: Schema.optionalKey(Schema.String),
+  name: Schema.String.pipe(Schema.optionalKey),
+  object: Schema.String.pipe(Schema.optionalKey),
+  property: Schema.String.pipe(Schema.optionalKey),
+  group: Schema.String.pipe(Schema.Array, Schema.optionalKey),
+  regex: Schema.String.pipe(Schema.optionalKey),
+  importNames: Schema.String.pipe(Schema.Array, Schema.optionalKey),
+  message: Schema.String.pipe(Schema.optionalKey),
 })
 
 const RestrictedOption = Schema.Struct({
   ...RestrictedEntry.fields,
-  paths: Schema.optionalKey(Schema.Array(RestrictedEntry)),
-  patterns: Schema.optionalKey(Schema.Array(RestrictedEntry)),
+  paths: RestrictedEntry.pipe(Schema.Array, Schema.optionalKey),
+  patterns: RestrictedEntry.pipe(Schema.Array, Schema.optionalKey),
 })
 
 const RuleSetting = Schema.Union([
@@ -187,24 +193,24 @@ const OxlintConfig = Schema.fromJsonString(
   }),
 )
 
-type RestrictedEntry = typeof RestrictedEntry.Type
+const entriesIn = (option: typeof RestrictedOption.Type): ReadonlyArray<RestrictedEntry> => {
+  const { paths, patterns, ...entry } = option
+
+  return paths === undefined && patterns === undefined ? [entry] : Array.appendAll(paths ?? [], patterns ?? [])
+}
+
+type RuleOption = string | typeof RestrictedOption.Type
+
+const isRestriction = (option: RuleOption): option is typeof RestrictedOption.Type => !Predicate.isString(option)
 
 const entriesOf = (setting: typeof RuleSetting.Type): ReadonlyArray<RestrictedEntry> => {
   if (Predicate.isString(setting)) {
     return []
   }
 
-  const [, ...options] = setting
+  const [, ...options]: readonly [string, ...ReadonlyArray<RuleOption>] = setting
 
-  return options.flatMap((option) => {
-    if (Predicate.isString(option)) {
-      return []
-    }
-
-    const { paths, patterns, ...entry } = option
-
-    return paths === undefined && patterns === undefined ? [entry] : Array.appendAll(paths ?? [], patterns ?? [])
-  })
+  return Array.flatMap(Array.filter(options, isRestriction), entriesIn)
 }
 
 const targetOf = (entry: RestrictedEntry) =>
@@ -222,7 +228,10 @@ const restrictedRuleOverrides = Effect.gen(function* () {
   const repoRoot = path.resolve(import.meta.dirname, "..")
 
   const oxlint = yield* spawner.spawn(
-    ChildProcess.make(path.join(repoRoot, "node_modules", ".bin", "oxlint"), ["--print-config"], { cwd: repoRoot }),
+    ChildProcess.make(path.join(repoRoot, "node_modules", ".bin", "oxlint"), ["--print-config"], {
+      cwd: repoRoot,
+      forceKillAfter: "5 seconds",
+    }),
   )
 
   const config = yield* oxlint.stdout.pipe(
@@ -231,24 +240,26 @@ const restrictedRuleOverrides = Effect.gen(function* () {
     Effect.flatMap(Schema.decodeEffect(OxlintConfig)),
   )
 
-  const settings = config.overrides.flatMap(({ files, rules }) =>
-    Record.toEntries(rules)
-      .filter(([rule]) => rule.startsWith("no-restricted-"))
-      .map(([rule, setting]) => ({ files, rule, setting })),
+  const settings = Array.flatMap(config.overrides, (override) =>
+    Function.pipe(
+      Record.toEntries(override.rules),
+      Array.filter(([rule]) => rule.startsWith("no-restricted-")),
+      Array.map(([rule, setting]) => ({ files: override.files, rule, setting })),
+    ),
   )
 
   const baseOf = (rule: string) => settings.find((entry) => entry.rule === rule)
-  const redefinitions = settings.filter((entry) => baseOf(entry.rule) !== entry)
+  const redefinitions = Array.filter(settings, (entry) => baseOf(entry.rule) !== entry)
 
-  return redefinitions.map(({ files, rule, setting }) => {
-    const base = entriesOf(baseOf(rule)?.setting ?? "off")
-    const redefined = entriesOf(setting)
+  return Array.map(redefinitions, (redefinition) => {
+    const base = entriesOf(baseOf(redefinition.rule)?.setting ?? "off")
+    const redefined = entriesOf(redefinition.setting)
 
     return {
-      files,
-      rule,
-      allows: Array.difference(base, redefined).map(labelOf),
-      adds: Array.difference(redefined, base).map(labelOf),
+      files: redefinition.files,
+      rule: redefinition.rule,
+      allows: Function.pipe(base, Array.difference(redefined), Array.map(labelOf)),
+      adds: Function.pipe(redefined, Array.difference(base), Array.map(labelOf)),
     }
   })
 }).pipe(Effect.scoped)
@@ -569,7 +580,7 @@ const firstRunnerLine = 4
 const effectRuns = `import { Effect, Runtime } from "effect"
 
 export const runners = [
-${effectRunners.map((runner) => `  Effect.${runner},`).join("\n")}
+${Array.map(effectRunners, (runner) => `  Effect.${runner},`).join("\n")}
   Runtime.makeRunMain
 ]
 `
@@ -952,817 +963,817 @@ export const timer = setTimeout(() => undefined, 10_000)
 `
 
 const reportedOnEveryRunnerLine = (file: string, rule: string) =>
-  effectRunners.map((_, index) => `${file} ${rule}:${firstRunnerLine + index}`)
-
-describe("lint policy", () => {
-  it.live(
-    "no-nested-yield reports a yield inside another yield's operand and skips bound services and nested generators",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(nestedYields)
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(["efftui(no-nested-yield):10", "efftui(no-nested-yield):6"])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-non-ascii-string-raw reports a String.raw template holding non-ASCII text and skips ASCII ones and untagged templates",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(nonAsciiRaw)
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(["efftui(no-non-ascii-string-raw):1", "efftui(no-non-ascii-string-raw):3"])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "tagged-error-message reports a Schema or Data tagged error, however imported, without a required string message field, getter or property",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(taggedErrors)
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "efftui(tagged-error-message):18",
-          "efftui(tagged-error-message):22",
-          "efftui(tagged-error-message):26",
-          "efftui(tagged-error-message):36",
-          "efftui(tagged-error-message):38",
-          "efftui(tagged-error-message):44",
-          "efftui(tagged-error-message):54",
-          "efftui(tagged-error-message):56",
-          "efftui(tagged-error-message):6",
-          "efftui(tagged-error-message):66",
-          "efftui(tagged-error-message):70",
-          "efftui(tagged-error-message):76",
-          "efftui(tagged-error-message):78",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-nested-ternary reports a ternary inside a ternary and keeps a single one",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(ternaries)
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(["eslint(no-nested-ternary):1"])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "reading _tag is reported, in an assertion too, while a _tag key in a schema is not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(tagReads)
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(["eslint(no-restricted-properties):4", "eslint(no-restricted-properties):6"])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "the oxc, typescript and unicorn rules the preset enables run next to the effecttsgo and react plugins",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(defaultPluginRules)
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "oxc(const-comparisons):6",
-          "oxc(const-comparisons):6",
-          "oxc(no-accumulating-spread):2",
-          "oxc(no-accumulating-spread):2",
-          "typescript(require-array-sort-compare):4",
-          "unicorn(no-useless-spread):8",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "importing, re-exporting, lazily loading or requiring the app actor from an atoms module is reported, so the keymap stays the only sender of app events, and the app's selectors are not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(appActorImports, "src/keymap/policy.ts")
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "efftui(no-app-actor-import):1",
-          "efftui(no-app-actor-import):11",
-          "efftui(no-app-actor-import):13",
-          "efftui(no-app-actor-import):17",
-          "efftui(no-app-actor-import):2",
-          "efftui(no-app-actor-import):3",
-          "efftui(no-app-actor-import):4",
-          "efftui(no-app-actor-import):5",
-          "efftui(no-app-actor-import):9",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "src/app/mount.tsx and test files may import the app actor, and a mount.tsx elsewhere may not",
-    () =>
-      Effect.gen(function* () {
-        const inMount = yield* lintPolicy(appActorInMount, "src/app/mount.tsx")
-        const inATest = yield* lintPolicy(appActorInMount, "src/app/policy.test.ts")
-        const atTheRoot = yield* lintPolicy(appActorInMount, "src/mount.tsx")
-        const elsewhere = yield* lintPolicy(appActorInMount, "src/keymap/mount.tsx")
-
-        expect(inMount.reported).toEqual([])
-        expect(inATest.reported).toEqual([])
-        expect(atTheRoot.reported).toEqual(["efftui(no-app-actor-import):1"])
-        expect(elsewhere.reported).toEqual(["efftui(no-app-actor-import):1"])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "a view importing, re-exporting, lazily loading or requiring another view is reported, in its own section or another, and its own folder and app/views.ts are not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintBoundaries({
-          "src/tracer/views/flame/machine.ts": viewImportsAnotherView,
-          "src/tracer/views/flame/pane.ts": viewReExportsAnotherView,
-          "src/metrics/views/tree/atoms.ts": viewOfAnotherSection,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/metrics/views/tree/atoms.ts:1 otherView",
-          "src/tracer/views/flame/machine.ts:1 otherView",
-          "src/tracer/views/flame/machine.ts:10 otherView",
-          "src/tracer/views/flame/machine.ts:12 otherView",
-          "src/tracer/views/flame/machine.ts:2 otherView",
-          "src/tracer/views/flame/machine.ts:6 otherView",
-          "src/tracer/views/flame/machine.ts:8 otherView",
-          "src/tracer/views/flame/pane.ts:1 otherView",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "a view importing its own or another section's wiring is reported, its section root, ui and app modules are not, and a section module or app importing a wiring is not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintBoundaries({
-          "src/metrics/views/tree/machine.ts": viewImportsItsSection,
-          "src/metrics/atoms.ts": importsWirings,
-          "src/app/mount.tsx": importsWirings,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/metrics/views/tree/machine.ts:1 wiringFromView",
-          "src/metrics/views/tree/machine.ts:2 wiringFromView",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "a view importing a wiring or another view as .js or without an extension is reported, and a section module or app importing those wirings is not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintBoundaries({
-          "src/metrics/views/tree/machine.ts": importsWiringSpellings,
-          "src/tracer/views/flame/machine.ts": viewImportsViewSpellings,
-          "src/metrics/atoms.ts": importsWiringSpellings,
-          "src/tracer/atoms.ts": sectionImportsItsWiringSpellings,
-          "src/app/mount.tsx": importsWiringSpellings,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/metrics/views/tree/machine.ts:1 wiringFromView",
-          "src/metrics/views/tree/machine.ts:2 wiringFromView",
-          "src/metrics/views/tree/machine.ts:3 wiringFromView",
-          "src/metrics/views/tree/machine.ts:4 wiringFromView",
-          "src/tracer/views/flame/machine.ts:1 otherView",
-          "src/tracer/views/flame/machine.ts:2 otherView",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "only a section's wiring, src/app, commands/atoms.ts and keymap/register.ts import views, and a wiring imports its own section's views only",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintBoundaries({
-          "src/metrics/machine.ts": sectionImportsItsView,
-          "src/ui/Header.tsx": importsTreeViewAtoms,
-          "src/keymap/keybind.ts": importsTreeViewAtoms,
-          "src/commands/selection.ts": importsTreeViewAtoms,
-          "src/app/Header.tsx": importsTreeViewAtoms,
-          "src/app/mount.tsx": importsTreeViewAtoms,
-          "src/commands/atoms.ts": importsTreeViewAtoms,
-          "src/keymap/register.ts": importsTreeViewAtoms,
-          "src/testing/tracer-app.ts": importsTreeViewAtoms,
-          "src/ui/layout.test.tsx": importsTreeViewAtoms,
-          "src/tracer/wiring.ts": sectionWiring,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/commands/selection.ts:1 viewFromDomain",
-          "src/keymap/keybind.ts:1 viewFromDomain",
-          "src/metrics/machine.ts:1 viewFromDomain",
-          "src/tracer/wiring.ts:2 foreignViews",
-          "src/ui/Header.tsx:1 viewFromDomain",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "a test inside a view folder is held to that view, and a section's test may import all its views and wiring",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintBoundaries({
-          "src/tracer/views/tree/tracer-app.test.tsx": viewTest,
-          "src/tracer/wiring.test.ts": sectionTest,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/tracer/views/tree/tracer-app.test.tsx:2 otherView",
-          "src/tracer/views/tree/tracer-app.test.tsx:3 wiringFromView",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "a raw <text>, <span> or styled text element is reported outside src/ui/SafeText.tsx, and SafeText with SafeSpan is not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(rawText, "src/policy.tsx")
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "react(forbid-elements):11",
-          "react(forbid-elements):12",
-          "react(forbid-elements):13",
-          "react(forbid-elements):14",
-          "react(forbid-elements):15",
-          "react(forbid-elements):16",
-          "react(forbid-elements):3",
-          "react(forbid-elements):5",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "every Effect runner is reported outside tests and src/testing, the entrypoint included",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/app/policy.ts": effectRuns,
-          "src/app/policy.test.ts": effectRuns,
-          "src/app/policy.test.tsx": effectRuns,
-          "src/testing/policy.ts": effectRuns,
-          "src/index.tsx": effectRuns,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(
-          [
-            ...reportedOnEveryRunnerLine("src/app/policy.ts", "eslint(no-restricted-properties)"),
-            ...reportedOnEveryRunnerLine("src/index.tsx", "eslint(no-restricted-properties)"),
-            ...reportedOnEveryRunnerLine("src/app/policy.test.ts", "efftui(no-manual-effect-run-in-tests)"),
-            ...reportedOnEveryRunnerLine("src/app/policy.test.tsx", "efftui(no-manual-effect-run-in-tests)"),
-          ].toSorted(),
-        )
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-manual-effect-run-in-tests reports each Effect runner and ManagedRuntime.make in a test, passed as a value or read by a computed key too, and a plain object's runPromise is not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(manualRuns, "src/app/policy.test.ts")
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "efftui(no-manual-effect-run-in-tests):10",
-          "efftui(no-manual-effect-run-in-tests):12",
-          "efftui(no-manual-effect-run-in-tests):14",
-          "efftui(no-manual-effect-run-in-tests):16",
-          "efftui(no-manual-effect-run-in-tests):18",
-          "efftui(no-manual-effect-run-in-tests):6",
-          "efftui(no-manual-effect-run-in-tests):8",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-manual-effect-run-in-tests reports a runner on a renamed Effect import, and building an Effect through it is not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(aliasedRun, "src/app/policy.test.ts")
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(["efftui(no-manual-effect-run-in-tests):4"])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-manual-effect-run-in-tests reports a runner destructured from Effect, and one destructured from a plain object is not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(destructuredRun, "src/app/policy.test.ts")
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(["efftui(no-manual-effect-run-in-tests):4"])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-manual-effect-run-in-tests reports runners reached through effect/Effect and effect/ManagedRuntime imports, and other members of those modules are not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(moduleRuns, "src/app/policy.test.ts")
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "efftui(no-manual-effect-run-in-tests):4",
-          "efftui(no-manual-effect-run-in-tests):5",
-          "efftui(no-manual-effect-run-in-tests):7",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "it.effect, it.live from testEffect(layer), pure tests and a plain object's runners pass in a test",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(runnerTests, "src/app/policy.test.ts")
-
-        expect(result).toEqual({ exitCode: ChildProcessSpawner.ExitCode(0), reported: [] })
-      }),
-    30_000,
-  )
-
-  it.live(
-    "a src/testing helper may run an Effect by hand, and the same code in a test may not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/testing/policy.ts": runnerHelper,
-          "src/app/policy.test.ts": runnerHelper,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(["src/app/policy.test.ts efftui(no-manual-effect-run-in-tests):3"])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-private-config-provider-in-tests reports a ConfigProvider layer given to Layer.provide in a test, inline, through a const, data-first, in an array and by a computed key",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(privateConfigProviders, "src/app/policy.test.ts")
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "efftui(no-private-config-provider-in-tests):11",
-          "efftui(no-private-config-provider-in-tests):13",
-          "efftui(no-private-config-provider-in-tests):5",
-          "efftui(no-private-config-provider-in-tests):7",
-          "efftui(no-private-config-provider-in-tests):9",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-private-config-provider-in-tests finds Layer.provide and ConfigProvider.layer through renamed, namespace and named imports",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(importedConfigProviders, "src/app/policy.test.ts")
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "efftui(no-private-config-provider-in-tests):11",
-          "efftui(no-private-config-provider-in-tests):7",
-          "efftui(no-private-config-provider-in-tests):9",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "Layer.provideMerge, Effect.provide, a provider that is given layers, other layers and a plain object's provide pass in a test",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintPolicy(mergedConfigProviders, "src/app/policy.test.ts")
-
-        expect(result).toEqual({ exitCode: ChildProcessSpawner.ExitCode(0), reported: [] })
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-private-config-provider-in-tests checks .test.ts and .test.tsx files only",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/app/policy.ts": privateConfigProviders,
-          "src/testing/policy.ts": privateConfigProviders,
-          "src/app/policy.test.tsx": privateConfigProviders,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):11",
-          "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):13",
-          "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):5",
-          "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):7",
-          "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):9",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "bun:test lifecycle hooks are reported outside test files and the bunfig preload",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/testing/policy.ts": testHooks,
-          "src/app/policy.ts": testHooks,
-          "src/app/policy.test.ts": testHooks,
-          "src/app/policy.test.tsx": testHooks,
-          "src/testing/session-cleanup.ts": testHooks,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/app/policy.ts eslint(no-restricted-imports):1",
-          "src/app/policy.ts eslint(no-restricted-imports):1",
-          "src/app/policy.ts eslint(no-restricted-imports):1",
-          "src/app/policy.ts eslint(no-restricted-imports):1",
-          "src/testing/policy.ts eslint(no-restricted-imports):1",
-          "src/testing/policy.ts eslint(no-restricted-imports):1",
-          "src/testing/policy.ts eslint(no-restricted-imports):1",
-          "src/testing/policy.ts eslint(no-restricted-imports):1",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "an import, re-export or dynamic import that climbs into a parent directory is reported, in a test too, and @efftui/ aliases and ./ siblings are not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/app/policy.ts": parentImports,
-          "src/app/policy.test.ts": parentImports,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual(
-          ["src/app/policy.ts", "src/app/policy.test.ts"]
-            .flatMap((file) => [1, 11, 2, 3, 7].map((line) => `${file} eslint(no-restricted-imports):${line}`))
-            .toSorted(),
-        )
-      }),
-    30_000,
-  )
-
-  it.live(
-    "an import from the vendored repos/ is reported, in a test and in a program node runs directly too, and a sibling named repos is not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/app/policy.ts": reposImports,
-          "src/app/policy.test.ts": reposImports,
-          "src/demo/debuggee.ts": reposImports,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/app/policy.test.ts eslint(no-restricted-imports):1",
-          "src/app/policy.test.ts eslint(no-restricted-imports):2",
-          "src/app/policy.test.ts eslint(no-restricted-imports):2",
-          "src/app/policy.ts eslint(no-restricted-imports):1",
-          "src/app/policy.ts eslint(no-restricted-imports):2",
-          "src/app/policy.ts eslint(no-restricted-imports):2",
-          "src/demo/debuggee.ts eslint(no-restricted-imports):1",
-          "src/demo/debuggee.ts eslint(no-restricted-imports):2",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "a program node runs directly imports relatively and an @efftui/ alias there is reported, while a fixture module bun loads is held to the alias",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/debugger/fixtures/pausing-program.ts": nodeProgram,
-          "src/demo/debuggee.ts": nodeProgram,
-          "src/testing/run-fixture.ts": nodeProgram,
-          "src/debugger/fixtures/fake-inspector.ts": nodeProgram,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/debugger/fixtures/fake-inspector.ts eslint(no-restricted-imports):3",
-          "src/debugger/fixtures/pausing-program.ts eslint(no-restricted-imports):4",
-          "src/demo/debuggee.ts eslint(no-restricted-imports):4",
-          "src/testing/run-fixture.ts eslint(no-restricted-imports):4",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "the npm launcher imports only node: built-ins, so it runs with nothing installed beside it",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({ "src/release/launcher/efftui.ts": launcherImports })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/release/launcher/efftui.ts eslint(no-restricted-imports):2",
-          "src/release/launcher/efftui.ts eslint(no-restricted-imports):3",
-          "src/release/launcher/efftui.ts eslint(no-restricted-imports):4",
-          "src/release/launcher/efftui.ts eslint(no-restricted-imports):5",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "the CPU guard's calibration workload imports only effect, so an app slowdown cannot move the baseline, while other src/testing modules may import the app",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/testing/cpu-calibration.ts": calibrationImports,
-          "src/testing/cpu-workload.ts": calibrationImports,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/testing/cpu-calibration.ts eslint(no-restricted-imports):3",
-          "src/testing/cpu-calibration.ts eslint(no-restricted-imports):4",
-          "src/testing/cpu-calibration.ts eslint(no-restricted-imports):5",
-          "src/testing/cpu-calibration.ts eslint(no-restricted-imports):6",
-          "src/testing/cpu-calibration.ts eslint(no-restricted-imports):7",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "a make* service constructor imported through an @efftui/ alias or a ./ sibling is reported outside tests, and a package's constructor, other names and a namespace import are not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/app/policy.ts": serviceConstructorImports,
-          "src/app/policy.test.ts": serviceConstructorImports,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/app/policy.ts effectrc(no-service-constructor-imports):5",
-          "src/app/policy.ts efftui(no-aliased-service-constructor-imports):2",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "the global BigInt, through globalThis too, and DateTime.makeUnsafe are reported in app code, and Effect's BigInt module, which shadows the global, and DateTime.make are not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/heatmap/effect.ts": effectConversions,
-          "src/heatmap/global.ts": globalConversions,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/heatmap/effect.ts eslint(no-restricted-properties):9",
-          "src/heatmap/global.ts eslint(no-restricted-globals):1",
-          "src/heatmap/global.ts eslint(no-restricted-globals):3",
-          "src/heatmap/global.ts eslint(no-restricted-properties):5",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "tests and src/testing may convert with the global BigInt and DateTime.makeUnsafe",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/heatmap/effect.test.ts": effectConversions,
-          "src/heatmap/global.test.tsx": globalConversions,
-          "src/testing/effect.ts": effectConversions,
-          "src/testing/global.ts": globalConversions,
-        })
-
-        expect(result.reported).toEqual([])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "no-raw-timers reports a raw timer in app code however it is reached, and a method, a shadowing local, a type-only import or export and other globals are not",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/remote/policy.ts": rawTimers,
-          "src/remote/reexport.ts": timerReExport,
-          "src/remote/neighbours.ts": timerNeighbours,
-          "src/remote/mixed.ts": mixedTimerImports,
-          "src/remote/runtime-typeof.ts": runtimeTypeof,
-          "src/remote/namespace.ts": runtimeNamespace,
-          "src/remote/ambient-shadow.ts": ambientShadow,
-          ...timerTypes,
-          ...timerDeclarations,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/remote/ambient-shadow.ts efftui(no-raw-timers):3",
-          "src/remote/mixed.ts efftui(no-raw-timers):1",
-          "src/remote/mixed.ts efftui(no-raw-timers):2",
-          "src/remote/mixed.ts efftui(no-raw-timers):3",
-          "src/remote/mixed.ts efftui(no-raw-timers):5",
-          "src/remote/namespace.ts efftui(no-raw-timers):2",
-          "src/remote/policy.ts efftui(no-raw-timers):1",
-          "src/remote/policy.ts efftui(no-raw-timers):10",
-          "src/remote/policy.ts efftui(no-raw-timers):12",
-          "src/remote/policy.ts efftui(no-raw-timers):14",
-          "src/remote/policy.ts efftui(no-raw-timers):16",
-          "src/remote/policy.ts efftui(no-raw-timers):2",
-          "src/remote/policy.ts efftui(no-raw-timers):24",
-          "src/remote/policy.ts efftui(no-raw-timers):28",
-          "src/remote/policy.ts efftui(no-raw-timers):3",
-          "src/remote/policy.ts efftui(no-raw-timers):30",
-          "src/remote/policy.ts efftui(no-raw-timers):32",
-          "src/remote/policy.ts efftui(no-raw-timers):34",
-          "src/remote/policy.ts efftui(no-raw-timers):4",
-          "src/remote/policy.ts efftui(no-raw-timers):6",
-          "src/remote/policy.ts efftui(no-raw-timers):8",
-          "src/remote/reexport.ts efftui(no-raw-timers):1",
-          "src/remote/reexport.ts efftui(no-raw-timers):3",
-          "src/remote/runtime-typeof.ts effectrc(no-runtime-typeof):1",
-          "src/remote/runtime-typeof.ts efftui(no-raw-timers):1",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "tests and src/testing may use raw timers",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/remote/policy.test.ts": rawTimers,
-          "src/remote/reexport.test.tsx": timerReExport,
-          "src/testing/policy.ts": rawTimers,
-        })
-
-        expect(result.reported).toEqual([])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "the perf job's raw-timer check reports only raw timers, with the same exemptions",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintTimers({
-          "src/remote/policy.ts": rawTimers,
-          "src/remote/policy.test.ts": rawTimers,
-          "src/testing/policy.ts": rawTimers,
-          "src/remote/mixed.ts": mixedTimerImports,
-          "src/remote/runtime-typeof.ts": runtimeTypeof,
-          "src/remote/reexport.ts": timerReExport,
-          "src/remote/namespace.ts": runtimeNamespace,
-          "src/remote/ambient-shadow.ts": ambientShadow,
-          ...timerTypes,
-          ...timerDeclarations,
-          "src/heatmap/global.ts": globalConversions,
-          "src/app/ternary.ts": ternaries,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/remote/ambient-shadow.ts efftui(no-raw-timers):3",
-          "src/remote/mixed.ts efftui(no-raw-timers):1",
-          "src/remote/mixed.ts efftui(no-raw-timers):2",
-          "src/remote/mixed.ts efftui(no-raw-timers):3",
-          "src/remote/mixed.ts efftui(no-raw-timers):5",
-          "src/remote/namespace.ts efftui(no-raw-timers):2",
-          "src/remote/policy.ts efftui(no-raw-timers):1",
-          "src/remote/policy.ts efftui(no-raw-timers):10",
-          "src/remote/policy.ts efftui(no-raw-timers):12",
-          "src/remote/policy.ts efftui(no-raw-timers):14",
-          "src/remote/policy.ts efftui(no-raw-timers):16",
-          "src/remote/policy.ts efftui(no-raw-timers):2",
-          "src/remote/policy.ts efftui(no-raw-timers):24",
-          "src/remote/policy.ts efftui(no-raw-timers):28",
-          "src/remote/policy.ts efftui(no-raw-timers):3",
-          "src/remote/policy.ts efftui(no-raw-timers):30",
-          "src/remote/policy.ts efftui(no-raw-timers):32",
-          "src/remote/policy.ts efftui(no-raw-timers):34",
-          "src/remote/policy.ts efftui(no-raw-timers):4",
-          "src/remote/policy.ts efftui(no-raw-timers):6",
-          "src/remote/policy.ts efftui(no-raw-timers):8",
-          "src/remote/reexport.ts efftui(no-raw-timers):1",
-          "src/remote/reexport.ts efftui(no-raw-timers):3",
-          "src/remote/runtime-typeof.ts efftui(no-raw-timers):1",
-        ])
-      }),
-    30_000,
-  )
-
-  it.live(
-    "an override that redefines a restricted rule keeps every base entry except the ones it exists to allow",
-    () =>
-      Effect.gen(function* () {
-        const overrides = yield* restrictedRuleOverrides
-
-        expect(overrides).toEqual([
-          {
-            files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
-            rule: "no-restricted-globals",
-            allows: ["BigInt"],
-            adds: [],
-          },
-          {
-            files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
-            rule: "no-restricted-properties",
-            allows: [...effectRunners.map((runner) => `Effect.${runner}`), "globalThis.BigInt", "DateTime.makeUnsafe"],
-            adds: [],
-          },
-          {
-            files: ["src/**/*.test.{ts,tsx}", "src/testing/session-cleanup.ts"],
-            rule: "no-restricted-imports",
-            allows: ["bun:test { afterAll, afterEach, beforeAll, beforeEach }"],
-            adds: [],
-          },
-          {
-            files: ["src/debugger/fixtures/*-program.ts", "src/demo/debuggee.ts", "src/testing/run-fixture.ts"],
-            rule: "no-restricted-imports",
-            allows: [String.raw`^\.\./`],
-            adds: ["^@efftui/"],
-          },
-          {
-            files: ["src/testing/cpu-calibration.ts"],
-            rule: "no-restricted-imports",
-            allows: [],
-            adds: ["^([^e]|e[^f]|ef[^f]|eff[^e]|effe[^c]|effec[^t]|effect[^/])"],
-          },
-          {
-            files: ["src/release/launcher/**"],
-            rule: "no-restricted-imports",
-            allows: [],
-            adds: ["^([^n]|n[^o]|no[^d]|nod[^e]|node[^:])"],
-          },
-        ])
-      }),
-  )
-
-  it.live(
-    "where Effects may run, reading _tag is still reported",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* lintFiles({
-          "src/app/policy.test.ts": bannedInTestsToo,
-          "src/testing/policy.ts": bannedInTestsToo,
-        })
-
-        expect(result.exitCode).toBe(rejected)
-        expect(result.reported).toEqual([
-          "src/app/policy.test.ts eslint(no-restricted-properties):3",
-          "src/testing/policy.ts eslint(no-restricted-properties):3",
-        ])
-      }),
-    30_000,
-  )
-})
+  Array.map(effectRunners, (_, index) => `${file} ${rule}:${firstRunnerLine + index}`)
+
+it.live(
+  "no-nested-yield reports a yield inside another yield's operand and skips bound services and nested generators",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(nestedYields)
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual(["efftui(no-nested-yield):10", "efftui(no-nested-yield):6"])
+    }),
+  30_000,
+)
+
+it.live(
+  "no-non-ascii-string-raw reports a String.raw template holding non-ASCII text and skips ASCII ones and untagged templates",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(nonAsciiRaw)
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual(["efftui(no-non-ascii-string-raw):1", "efftui(no-non-ascii-string-raw):3"])
+    }),
+  30_000,
+)
+
+it.live(
+  "tagged-error-message reports a Schema or Data tagged error, however imported, without a required string message field, getter or property",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(taggedErrors)
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "efftui(tagged-error-message):18",
+        "efftui(tagged-error-message):22",
+        "efftui(tagged-error-message):26",
+        "efftui(tagged-error-message):36",
+        "efftui(tagged-error-message):38",
+        "efftui(tagged-error-message):44",
+        "efftui(tagged-error-message):54",
+        "efftui(tagged-error-message):56",
+        "efftui(tagged-error-message):6",
+        "efftui(tagged-error-message):66",
+        "efftui(tagged-error-message):70",
+        "efftui(tagged-error-message):76",
+        "efftui(tagged-error-message):78",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "no-nested-ternary reports a ternary inside a ternary and keeps a single one",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(ternaries)
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual(["eslint(no-nested-ternary):1"])
+    }),
+  30_000,
+)
+
+it.live(
+  "reading _tag is reported, in an assertion too, while a _tag key in a schema is not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(tagReads)
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual(["eslint(no-restricted-properties):4", "eslint(no-restricted-properties):6"])
+    }),
+  30_000,
+)
+
+it.live(
+  "the oxc, typescript and unicorn rules the preset enables run next to the effecttsgo and react plugins",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(defaultPluginRules)
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "oxc(const-comparisons):6",
+        "oxc(const-comparisons):6",
+        "oxc(no-accumulating-spread):2",
+        "oxc(no-accumulating-spread):2",
+        "typescript(require-array-sort-compare):4",
+        "unicorn(no-useless-spread):8",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "importing, re-exporting, lazily loading or requiring the app actor from an atoms module is reported, so the keymap stays the only sender of app events, and the app's selectors are not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(appActorImports, "src/keymap/policy.ts")
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "efftui(no-app-actor-import):1",
+        "efftui(no-app-actor-import):11",
+        "efftui(no-app-actor-import):13",
+        "efftui(no-app-actor-import):17",
+        "efftui(no-app-actor-import):2",
+        "efftui(no-app-actor-import):3",
+        "efftui(no-app-actor-import):4",
+        "efftui(no-app-actor-import):5",
+        "efftui(no-app-actor-import):9",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "src/app/mount.tsx and test files may import the app actor, and a mount.tsx elsewhere may not",
+  () =>
+    Effect.gen(function* () {
+      const inMount = yield* lintPolicy(appActorInMount, "src/app/mount.tsx")
+      const inATest = yield* lintPolicy(appActorInMount, "src/app/policy.test.ts")
+      const atTheRoot = yield* lintPolicy(appActorInMount, "src/mount.tsx")
+      const elsewhere = yield* lintPolicy(appActorInMount, "src/keymap/mount.tsx")
+
+      expect(inMount.reported).toEqual([])
+      expect(inATest.reported).toEqual([])
+      expect(atTheRoot.reported).toEqual(["efftui(no-app-actor-import):1"])
+      expect(elsewhere.reported).toEqual(["efftui(no-app-actor-import):1"])
+    }),
+  30_000,
+)
+
+it.live(
+  "a view importing, re-exporting, lazily loading or requiring another view is reported, in its own section or another, and its own folder and app/views.ts are not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintBoundaries({
+        "src/tracer/views/flame/machine.ts": viewImportsAnotherView,
+        "src/tracer/views/flame/pane.ts": viewReExportsAnotherView,
+        "src/metrics/views/tree/atoms.ts": viewOfAnotherSection,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/metrics/views/tree/atoms.ts:1 otherView",
+        "src/tracer/views/flame/machine.ts:1 otherView",
+        "src/tracer/views/flame/machine.ts:10 otherView",
+        "src/tracer/views/flame/machine.ts:12 otherView",
+        "src/tracer/views/flame/machine.ts:2 otherView",
+        "src/tracer/views/flame/machine.ts:6 otherView",
+        "src/tracer/views/flame/machine.ts:8 otherView",
+        "src/tracer/views/flame/pane.ts:1 otherView",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "a view importing its own or another section's wiring is reported, its section root, ui and app modules are not, and a section module or app importing a wiring is not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintBoundaries({
+        "src/metrics/views/tree/machine.ts": viewImportsItsSection,
+        "src/metrics/atoms.ts": importsWirings,
+        "src/app/mount.tsx": importsWirings,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/metrics/views/tree/machine.ts:1 wiringFromView",
+        "src/metrics/views/tree/machine.ts:2 wiringFromView",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "a view importing a wiring or another view as .js or without an extension is reported, and a section module or app importing those wirings is not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintBoundaries({
+        "src/metrics/views/tree/machine.ts": importsWiringSpellings,
+        "src/tracer/views/flame/machine.ts": viewImportsViewSpellings,
+        "src/metrics/atoms.ts": importsWiringSpellings,
+        "src/tracer/atoms.ts": sectionImportsItsWiringSpellings,
+        "src/app/mount.tsx": importsWiringSpellings,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/metrics/views/tree/machine.ts:1 wiringFromView",
+        "src/metrics/views/tree/machine.ts:2 wiringFromView",
+        "src/metrics/views/tree/machine.ts:3 wiringFromView",
+        "src/metrics/views/tree/machine.ts:4 wiringFromView",
+        "src/tracer/views/flame/machine.ts:1 otherView",
+        "src/tracer/views/flame/machine.ts:2 otherView",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "only a section's wiring, src/app, commands/atoms.ts and keymap/register.ts import views, and a wiring imports its own section's views only",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintBoundaries({
+        "src/metrics/machine.ts": sectionImportsItsView,
+        "src/ui/Header.tsx": importsTreeViewAtoms,
+        "src/keymap/keybind.ts": importsTreeViewAtoms,
+        "src/commands/selection.ts": importsTreeViewAtoms,
+        "src/app/Header.tsx": importsTreeViewAtoms,
+        "src/app/mount.tsx": importsTreeViewAtoms,
+        "src/commands/atoms.ts": importsTreeViewAtoms,
+        "src/keymap/register.ts": importsTreeViewAtoms,
+        "src/testing/tracer-app.ts": importsTreeViewAtoms,
+        "src/ui/layout.test.tsx": importsTreeViewAtoms,
+        "src/tracer/wiring.ts": sectionWiring,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/commands/selection.ts:1 viewFromDomain",
+        "src/keymap/keybind.ts:1 viewFromDomain",
+        "src/metrics/machine.ts:1 viewFromDomain",
+        "src/tracer/wiring.ts:2 foreignViews",
+        "src/ui/Header.tsx:1 viewFromDomain",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "a test inside a view folder is held to that view, and a section's test may import all its views and wiring",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintBoundaries({
+        "src/tracer/views/tree/tracer-app.test.tsx": viewTest,
+        "src/tracer/wiring.test.ts": sectionTest,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/tracer/views/tree/tracer-app.test.tsx:2 otherView",
+        "src/tracer/views/tree/tracer-app.test.tsx:3 wiringFromView",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "a raw <text>, <span> or styled text element is reported outside src/ui/SafeText.tsx, and SafeText with SafeSpan is not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(rawText, "src/policy.tsx")
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "react(forbid-elements):11",
+        "react(forbid-elements):12",
+        "react(forbid-elements):13",
+        "react(forbid-elements):14",
+        "react(forbid-elements):15",
+        "react(forbid-elements):16",
+        "react(forbid-elements):3",
+        "react(forbid-elements):5",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "every Effect runner is reported outside tests and src/testing, the entrypoint included",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/app/policy.ts": effectRuns,
+        "src/app/policy.test.ts": effectRuns,
+        "src/app/policy.test.tsx": effectRuns,
+        "src/testing/policy.ts": effectRuns,
+        "src/index.tsx": effectRuns,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual(
+        [
+          ...reportedOnEveryRunnerLine("src/app/policy.ts", "eslint(no-restricted-properties)"),
+          ...reportedOnEveryRunnerLine("src/index.tsx", "eslint(no-restricted-properties)"),
+          ...reportedOnEveryRunnerLine("src/app/policy.test.ts", "efftui(no-manual-effect-run-in-tests)"),
+          ...reportedOnEveryRunnerLine("src/app/policy.test.tsx", "efftui(no-manual-effect-run-in-tests)"),
+        ].toSorted(),
+      )
+    }),
+  30_000,
+)
+
+it.live(
+  "no-manual-effect-run-in-tests reports each Effect runner and ManagedRuntime.make in a test, passed as a value or read by a computed key too, and a plain object's runPromise is not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(manualRuns, "src/app/policy.test.ts")
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "efftui(no-manual-effect-run-in-tests):10",
+        "efftui(no-manual-effect-run-in-tests):12",
+        "efftui(no-manual-effect-run-in-tests):14",
+        "efftui(no-manual-effect-run-in-tests):16",
+        "efftui(no-manual-effect-run-in-tests):18",
+        "efftui(no-manual-effect-run-in-tests):6",
+        "efftui(no-manual-effect-run-in-tests):8",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "no-manual-effect-run-in-tests reports a runner on a renamed Effect import, and building an Effect through it is not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(aliasedRun, "src/app/policy.test.ts")
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual(["efftui(no-manual-effect-run-in-tests):4"])
+    }),
+  30_000,
+)
+
+it.live(
+  "no-manual-effect-run-in-tests reports a runner destructured from Effect, and one destructured from a plain object is not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(destructuredRun, "src/app/policy.test.ts")
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual(["efftui(no-manual-effect-run-in-tests):4"])
+    }),
+  30_000,
+)
+
+it.live(
+  "no-manual-effect-run-in-tests reports runners reached through effect/Effect and effect/ManagedRuntime imports, and other members of those modules are not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(moduleRuns, "src/app/policy.test.ts")
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "efftui(no-manual-effect-run-in-tests):4",
+        "efftui(no-manual-effect-run-in-tests):5",
+        "efftui(no-manual-effect-run-in-tests):7",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "it.effect, it.live from testEffect(layer), pure tests and a plain object's runners pass in a test",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(runnerTests, "src/app/policy.test.ts")
+
+      expect(result).toEqual({ exitCode: ChildProcessSpawner.ExitCode(0), reported: [] })
+    }),
+  30_000,
+)
+
+it.live(
+  "a src/testing helper may run an Effect by hand, and the same code in a test may not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/testing/policy.ts": runnerHelper,
+        "src/app/policy.test.ts": runnerHelper,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual(["src/app/policy.test.ts efftui(no-manual-effect-run-in-tests):3"])
+    }),
+  30_000,
+)
+
+it.live(
+  "no-private-config-provider-in-tests reports a ConfigProvider layer given to Layer.provide in a test, inline, through a const, data-first, in an array and by a computed key",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(privateConfigProviders, "src/app/policy.test.ts")
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "efftui(no-private-config-provider-in-tests):11",
+        "efftui(no-private-config-provider-in-tests):13",
+        "efftui(no-private-config-provider-in-tests):5",
+        "efftui(no-private-config-provider-in-tests):7",
+        "efftui(no-private-config-provider-in-tests):9",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "no-private-config-provider-in-tests finds Layer.provide and ConfigProvider.layer through renamed, namespace and named imports",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(importedConfigProviders, "src/app/policy.test.ts")
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "efftui(no-private-config-provider-in-tests):11",
+        "efftui(no-private-config-provider-in-tests):7",
+        "efftui(no-private-config-provider-in-tests):9",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "Layer.provideMerge, Effect.provide, a provider that is given layers, other layers and a plain object's provide pass in a test",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintPolicy(mergedConfigProviders, "src/app/policy.test.ts")
+
+      expect(result).toEqual({ exitCode: ChildProcessSpawner.ExitCode(0), reported: [] })
+    }),
+  30_000,
+)
+
+it.live(
+  "no-private-config-provider-in-tests checks .test.ts and .test.tsx files only",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/app/policy.ts": privateConfigProviders,
+        "src/testing/policy.ts": privateConfigProviders,
+        "src/app/policy.test.tsx": privateConfigProviders,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):11",
+        "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):13",
+        "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):5",
+        "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):7",
+        "src/app/policy.test.tsx efftui(no-private-config-provider-in-tests):9",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "bun:test lifecycle hooks are reported outside test files and the bunfig preload",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/testing/policy.ts": testHooks,
+        "src/app/policy.ts": testHooks,
+        "src/app/policy.test.ts": testHooks,
+        "src/app/policy.test.tsx": testHooks,
+        "src/testing/session-cleanup.ts": testHooks,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/app/policy.ts eslint(no-restricted-imports):1",
+        "src/app/policy.ts eslint(no-restricted-imports):1",
+        "src/app/policy.ts eslint(no-restricted-imports):1",
+        "src/app/policy.ts eslint(no-restricted-imports):1",
+        "src/testing/policy.ts eslint(no-restricted-imports):1",
+        "src/testing/policy.ts eslint(no-restricted-imports):1",
+        "src/testing/policy.ts eslint(no-restricted-imports):1",
+        "src/testing/policy.ts eslint(no-restricted-imports):1",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "an import, re-export or dynamic import that climbs into a parent directory is reported, in a test too, and @efftui/ aliases and ./ siblings are not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/app/policy.ts": parentImports,
+        "src/app/policy.test.ts": parentImports,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual(
+        Array.flatMap(["src/app/policy.ts", "src/app/policy.test.ts"], (file) =>
+          Array.map([1, 11, 2, 3, 7], (line) => `${file} eslint(no-restricted-imports):${line}`),
+        ).toSorted(),
+      )
+    }),
+  30_000,
+)
+
+it.live(
+  "an import from the vendored repos/ is reported, in a test and in a program node runs directly too, and a sibling named repos is not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/app/policy.ts": reposImports,
+        "src/app/policy.test.ts": reposImports,
+        "src/demo/debuggee.ts": reposImports,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/app/policy.test.ts eslint(no-restricted-imports):1",
+        "src/app/policy.test.ts eslint(no-restricted-imports):2",
+        "src/app/policy.test.ts eslint(no-restricted-imports):2",
+        "src/app/policy.ts eslint(no-restricted-imports):1",
+        "src/app/policy.ts eslint(no-restricted-imports):2",
+        "src/app/policy.ts eslint(no-restricted-imports):2",
+        "src/demo/debuggee.ts eslint(no-restricted-imports):1",
+        "src/demo/debuggee.ts eslint(no-restricted-imports):2",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "a program node runs directly imports relatively and an @efftui/ alias there is reported, while a fixture module bun loads is held to the alias",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/debugger/fixtures/pausing-program.ts": nodeProgram,
+        "src/demo/debuggee.ts": nodeProgram,
+        "src/testing/run-fixture.ts": nodeProgram,
+        "src/debugger/fixtures/fake-inspector.ts": nodeProgram,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/debugger/fixtures/fake-inspector.ts eslint(no-restricted-imports):3",
+        "src/debugger/fixtures/pausing-program.ts eslint(no-restricted-imports):4",
+        "src/demo/debuggee.ts eslint(no-restricted-imports):4",
+        "src/testing/run-fixture.ts eslint(no-restricted-imports):4",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "the npm launcher imports only node: built-ins, so it runs with nothing installed beside it",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({ "src/release/launcher/efftui.ts": launcherImports })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/release/launcher/efftui.ts eslint(no-restricted-imports):2",
+        "src/release/launcher/efftui.ts eslint(no-restricted-imports):3",
+        "src/release/launcher/efftui.ts eslint(no-restricted-imports):4",
+        "src/release/launcher/efftui.ts eslint(no-restricted-imports):5",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "the CPU guard's calibration workload imports only effect, so an app slowdown cannot move the baseline, while other src/testing modules may import the app",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/testing/cpu-calibration.ts": calibrationImports,
+        "src/testing/cpu-workload.ts": calibrationImports,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/testing/cpu-calibration.ts eslint(no-restricted-imports):3",
+        "src/testing/cpu-calibration.ts eslint(no-restricted-imports):4",
+        "src/testing/cpu-calibration.ts eslint(no-restricted-imports):5",
+        "src/testing/cpu-calibration.ts eslint(no-restricted-imports):6",
+        "src/testing/cpu-calibration.ts eslint(no-restricted-imports):7",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "a make* service constructor imported through an @efftui/ alias or a ./ sibling is reported outside tests, and a package's constructor, other names and a namespace import are not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/app/policy.ts": serviceConstructorImports,
+        "src/app/policy.test.ts": serviceConstructorImports,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/app/policy.ts effectrc(no-service-constructor-imports):5",
+        "src/app/policy.ts efftui(no-aliased-service-constructor-imports):2",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "the global BigInt, through globalThis too, and DateTime.makeUnsafe are reported in app code, and Effect's BigInt module, which shadows the global, and DateTime.make are not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/heatmap/effect.ts": effectConversions,
+        "src/heatmap/global.ts": globalConversions,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/heatmap/effect.ts eslint(no-restricted-properties):9",
+        "src/heatmap/global.ts eslint(no-restricted-globals):1",
+        "src/heatmap/global.ts eslint(no-restricted-globals):3",
+        "src/heatmap/global.ts eslint(no-restricted-properties):5",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "tests and src/testing may convert with the global BigInt and DateTime.makeUnsafe",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/heatmap/effect.test.ts": effectConversions,
+        "src/heatmap/global.test.tsx": globalConversions,
+        "src/testing/effect.ts": effectConversions,
+        "src/testing/global.ts": globalConversions,
+      })
+
+      expect(result.reported).toEqual([])
+    }),
+  30_000,
+)
+
+it.live(
+  "no-raw-timers reports a raw timer in app code however it is reached, and a method, a shadowing local, a type-only import or export and other globals are not",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/remote/policy.ts": rawTimers,
+        "src/remote/reexport.ts": timerReExport,
+        "src/remote/neighbours.ts": timerNeighbours,
+        "src/remote/mixed.ts": mixedTimerImports,
+        "src/remote/runtime-typeof.ts": runtimeTypeof,
+        "src/remote/namespace.ts": runtimeNamespace,
+        "src/remote/ambient-shadow.ts": ambientShadow,
+        ...timerTypes,
+        ...timerDeclarations,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/remote/ambient-shadow.ts efftui(no-raw-timers):3",
+        "src/remote/mixed.ts efftui(no-raw-timers):1",
+        "src/remote/mixed.ts efftui(no-raw-timers):2",
+        "src/remote/mixed.ts efftui(no-raw-timers):3",
+        "src/remote/mixed.ts efftui(no-raw-timers):5",
+        "src/remote/namespace.ts efftui(no-raw-timers):2",
+        "src/remote/policy.ts efftui(no-raw-timers):1",
+        "src/remote/policy.ts efftui(no-raw-timers):10",
+        "src/remote/policy.ts efftui(no-raw-timers):12",
+        "src/remote/policy.ts efftui(no-raw-timers):14",
+        "src/remote/policy.ts efftui(no-raw-timers):16",
+        "src/remote/policy.ts efftui(no-raw-timers):2",
+        "src/remote/policy.ts efftui(no-raw-timers):24",
+        "src/remote/policy.ts efftui(no-raw-timers):28",
+        "src/remote/policy.ts efftui(no-raw-timers):3",
+        "src/remote/policy.ts efftui(no-raw-timers):30",
+        "src/remote/policy.ts efftui(no-raw-timers):32",
+        "src/remote/policy.ts efftui(no-raw-timers):34",
+        "src/remote/policy.ts efftui(no-raw-timers):4",
+        "src/remote/policy.ts efftui(no-raw-timers):6",
+        "src/remote/policy.ts efftui(no-raw-timers):8",
+        "src/remote/reexport.ts efftui(no-raw-timers):1",
+        "src/remote/reexport.ts efftui(no-raw-timers):3",
+        "src/remote/runtime-typeof.ts effectrc(no-runtime-typeof):1",
+        "src/remote/runtime-typeof.ts efftui(no-raw-timers):1",
+      ])
+    }),
+  30_000,
+)
+
+it.live(
+  "tests and src/testing may use raw timers",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/remote/policy.test.ts": rawTimers,
+        "src/remote/reexport.test.tsx": timerReExport,
+        "src/testing/policy.ts": rawTimers,
+      })
+
+      expect(result.reported).toEqual([])
+    }),
+  30_000,
+)
+
+it.live(
+  "the perf job's raw-timer check reports only raw timers, with the same exemptions",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintTimers({
+        "src/remote/policy.ts": rawTimers,
+        "src/remote/policy.test.ts": rawTimers,
+        "src/testing/policy.ts": rawTimers,
+        "src/remote/mixed.ts": mixedTimerImports,
+        "src/remote/runtime-typeof.ts": runtimeTypeof,
+        "src/remote/reexport.ts": timerReExport,
+        "src/remote/namespace.ts": runtimeNamespace,
+        "src/remote/ambient-shadow.ts": ambientShadow,
+        ...timerTypes,
+        ...timerDeclarations,
+        "src/heatmap/global.ts": globalConversions,
+        "src/app/ternary.ts": ternaries,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/remote/ambient-shadow.ts efftui(no-raw-timers):3",
+        "src/remote/mixed.ts efftui(no-raw-timers):1",
+        "src/remote/mixed.ts efftui(no-raw-timers):2",
+        "src/remote/mixed.ts efftui(no-raw-timers):3",
+        "src/remote/mixed.ts efftui(no-raw-timers):5",
+        "src/remote/namespace.ts efftui(no-raw-timers):2",
+        "src/remote/policy.ts efftui(no-raw-timers):1",
+        "src/remote/policy.ts efftui(no-raw-timers):10",
+        "src/remote/policy.ts efftui(no-raw-timers):12",
+        "src/remote/policy.ts efftui(no-raw-timers):14",
+        "src/remote/policy.ts efftui(no-raw-timers):16",
+        "src/remote/policy.ts efftui(no-raw-timers):2",
+        "src/remote/policy.ts efftui(no-raw-timers):24",
+        "src/remote/policy.ts efftui(no-raw-timers):28",
+        "src/remote/policy.ts efftui(no-raw-timers):3",
+        "src/remote/policy.ts efftui(no-raw-timers):30",
+        "src/remote/policy.ts efftui(no-raw-timers):32",
+        "src/remote/policy.ts efftui(no-raw-timers):34",
+        "src/remote/policy.ts efftui(no-raw-timers):4",
+        "src/remote/policy.ts efftui(no-raw-timers):6",
+        "src/remote/policy.ts efftui(no-raw-timers):8",
+        "src/remote/reexport.ts efftui(no-raw-timers):1",
+        "src/remote/reexport.ts efftui(no-raw-timers):3",
+        "src/remote/runtime-typeof.ts efftui(no-raw-timers):1",
+      ])
+    }),
+  30_000,
+)
+
+it.live("an override that redefines a restricted rule keeps every base entry except the ones it exists to allow", () =>
+  Effect.gen(function* () {
+    const overrides = yield* restrictedRuleOverrides
+
+    expect(overrides).toEqual([
+      {
+        files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
+        rule: "no-restricted-globals",
+        allows: ["BigInt"],
+        adds: [],
+      },
+      {
+        files: ["src/**/*.test.{ts,tsx}", "src/testing/**"],
+        rule: "no-restricted-properties",
+        allows: [
+          ...Array.map(effectRunners, (runner) => `Effect.${runner}`),
+          "globalThis.BigInt",
+          "DateTime.makeUnsafe",
+        ],
+        adds: [],
+      },
+      {
+        files: ["src/**/*.test.{ts,tsx}", "src/testing/session-cleanup.ts"],
+        rule: "no-restricted-imports",
+        allows: ["bun:test { afterAll, afterEach, beforeAll, beforeEach }"],
+        adds: [],
+      },
+      {
+        files: ["src/debugger/fixtures/*-program.ts", "src/demo/debuggee.ts", "src/testing/run-fixture.ts"],
+        rule: "no-restricted-imports",
+        allows: [String.raw`^\.\./`],
+        adds: ["^@efftui/"],
+      },
+      {
+        files: ["src/testing/cpu-calibration.ts"],
+        rule: "no-restricted-imports",
+        allows: [],
+        adds: ["^([^e]|e[^f]|ef[^f]|eff[^e]|effe[^c]|effec[^t]|effect[^/])"],
+      },
+      {
+        files: ["src/release/launcher/**"],
+        rule: "no-restricted-imports",
+        allows: [],
+        adds: ["^([^n]|n[^o]|no[^d]|nod[^e]|node[^:])"],
+      },
+    ])
+  }),
+)
+
+it.live(
+  "where Effects may run, reading _tag is still reported",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* lintFiles({
+        "src/app/policy.test.ts": bannedInTestsToo,
+        "src/testing/policy.ts": bannedInTestsToo,
+      })
+
+      expect(result.exitCode).toBe(rejected)
+      expect(result.reported).toEqual([
+        "src/app/policy.test.ts eslint(no-restricted-properties):3",
+        "src/testing/policy.ts eslint(no-restricted-properties):3",
+      ])
+    }),
+  30_000,
+)

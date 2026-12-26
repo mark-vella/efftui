@@ -4,6 +4,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -46,12 +47,16 @@ export const environmentIn = Effect.fnUntraced(function* (home: string) {
 export const stateFile = (home: string, ...segments: ReadonlyArray<string>) =>
   [home, "state", "efftui", ...segments].join("/")
 
-export const recordFile = (home: string, port: number) => stateFile(home, "sessions", `${port}.json`)
+export const recordFile: {
+  (port: number): (home: string) => string
+  (home: string, port: number): string
+} = Function.dual(2, (home: string, port: number) => stateFile(home, "sessions", `${port}.json`))
 
 const collected = (output: Stream.Stream<Uint8Array, unknown>) =>
   output.pipe(
     Stream.decodeText(),
     Stream.mkString,
+    Effect.tapCause((cause) => Effect.logDebug("Could not read the output of the process", cause)),
     Effect.orElseSucceed(() => ""),
     Effect.forkScoped,
   )
@@ -69,13 +74,18 @@ export const startServe = Effect.fnUntraced(function* (
   const [command = process.execPath, ...prefix] = efftui
 
   const handle = yield* spawner.spawn(
-    ChildProcess.make(command, [...prefix, "serve", ...args], { env: environment, extendEnv: false, stdin: "ignore" }),
+    ChildProcess.make(command, [...prefix, "serve", ...args], {
+      env: environment,
+      extendEnv: false,
+      stdin: "ignore",
+      forceKillAfter: "5 seconds",
+    }),
   )
 
   const stdout = yield* collected(handle.stdout)
   const stderr = yield* collected(handle.stderr)
 
-  const printed = Effect.all({ stdout: Fiber.join(stdout), stderr: Fiber.join(stderr) })
+  const printed = Effect.all({ stdout: Fiber.join(stdout), stderr: Fiber.join(stderr) }, { concurrency: 1 })
 
   return { handle, printed }
 })
@@ -98,8 +108,8 @@ export const awaitRecord = Effect.fnUntraced(function* (home: string, port: numb
 export const clientOf = (record: SessionRecord) =>
   HttpApiClient.make(Api, { baseUrl: record.apiUrl }).pipe(
     Effect.provide([
-      HttpApiMiddleware.layerClient(Authorization, ({ next, request }) =>
-        next(HttpClientRequest.basicAuth(request, Username, Redacted.value(record.password))),
+      HttpApiMiddleware.layerClient(Authorization, (options) =>
+        options.next(HttpClientRequest.basicAuth(options.request, Username, Redacted.value(record.password))),
       ),
       FetchHttpClient.layer,
     ]),
@@ -117,18 +127,25 @@ export const startStockClient = Effect.fnUntraced(function* (port: number) {
       stdin: "pipe",
       stdout: "ignore",
       stderr: "ignore",
+      forceKillAfter: "5 seconds",
     }),
   )
 })
 
 /** Runs `effect` every 50 ms until its value is `Some`, for up to `within` (default 10 s). */
-export const eventually = <A, E, R>(effect: Effect.Effect<Option.Option<A>, E, R>, within = Duration.seconds(10)) =>
-  effect.pipe(
-    Effect.repeat({ schedule: Schedule.spaced(Duration.millis(50)), until: Option.isSome }),
-    Effect.flatMap(Effect.fromOption),
-    Effect.timeout(within),
-    Effect.orDie,
-  )
+export const eventually: {
+  (within?: Duration.Duration): <A, E, R>(effect: Effect.Effect<Option.Option<A>, E, R>) => Effect.Effect<A, never, R>
+  <A, E, R>(effect: Effect.Effect<Option.Option<A>, E, R>, within?: Duration.Duration): Effect.Effect<A, never, R>
+} = Function.dual(
+  (args) => Effect.isEffect(args[0]),
+  <A, E, R>(effect: Effect.Effect<Option.Option<A>, E, R>, within = Duration.seconds(10)) =>
+    effect.pipe(
+      Effect.repeat({ schedule: Schedule.spaced(Duration.millis(50)), until: Option.isSome }),
+      Effect.flatMap(Effect.fromOption),
+      Effect.timeout(within),
+      Effect.orDie,
+    ),
+)
 
 /** The info of the session `record` describes, once its DevTools listener is listening, waiting up to 10 s. */
 export const awaitListening = (record: SessionRecord) =>
@@ -136,20 +153,26 @@ export const awaitListening = (record: SessionRecord) =>
 
 const lsofNames = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const lines = yield* spawner.lines(ChildProcess.make("lsof", ["-nP", ...args, "-Fn"]))
 
-  return lines.filter((line) => line.startsWith("n")).map((line) => line.slice(1))
+  const lines = yield* spawner.lines(
+    ChildProcess.make("lsof", ["-nP", ...args, "-Fn"], { forceKillAfter: "5 seconds" }),
+  )
+
+  return Function.pipe(lines, Array.filter(String.startsWith("n")), Array.map(String.slice(1)))
 })
 
 const portOf = (address: string) => Number(String.split(address, ":").at(-1))
 
 const ssListening = Effect.fnUntraced(function* (pid: number) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const table = yield* spawner.string(ChildProcess.make("ss", ["-Hltnp"]))
+  const table = yield* spawner.string(ChildProcess.make("ss", ["-Hltnp"], { forceKillAfter: "5 seconds" }))
 
-  const owned = String.split(table, "\n").filter((line) => line.includes(`pid=${pid},`))
-
-  return owned.map((line) => portOf(String.split(line.trim(), /\s+/)[3] ?? ""))
+  return Function.pipe(
+    table,
+    String.split("\n"),
+    Array.filter(String.includes(`pid=${pid},`)),
+    Array.map((line) => portOf(String.split(line.trim(), /\s+/)[3] ?? "")),
+  )
 })
 
 const procFiles = Effect.fnUntraced(function* (pid: number) {
@@ -157,7 +180,9 @@ const procFiles = Effect.fnUntraced(function* (pid: number) {
 
   const descriptors = yield* fs.readDirectory(`/proc/${pid}/fd`)
 
-  const targets = yield* Effect.forEach(descriptors, (fd) => fs.readLink(`/proc/${pid}/fd/${fd}`).pipe(Effect.option))
+  const targets = yield* Effect.forEach(descriptors, (fd) => fs.readLink(`/proc/${pid}/fd/${fd}`).pipe(Effect.option), {
+    concurrency: 1,
+  })
 
   return Array.getSomes(targets)
 })
@@ -169,7 +194,7 @@ export const listeningPorts = (pid: number) =>
   Match.value(process.platform).pipe(
     Match.when("linux", () => ssListening(pid)),
     Match.when("darwin", () =>
-      lsofNames(["-a", "-p", `${pid}`, "-iTCP", "-sTCP:LISTEN"]).pipe(Effect.map((names) => names.map(portOf))),
+      lsofNames(["-a", "-p", `${pid}`, "-iTCP", "-sTCP:LISTEN"]).pipe(Effect.map(Array.map(portOf))),
     ),
     Match.orElse(unsupported("listeningPorts")),
     Effect.map((ports) => Array.sort(ports, Order.Number)),
@@ -195,5 +220,5 @@ export const filesIn = Effect.fnUntraced(function* (directory: string) {
     .readDirectory(directory)
     .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])))
 
-  return names.map((name) => path.join(directory, name)).toSorted()
+  return Array.map(names, (name) => path.join(directory, name)).toSorted()
 })

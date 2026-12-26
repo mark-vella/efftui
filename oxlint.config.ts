@@ -294,6 +294,11 @@ export default defineConfig(
         rules: { "no-debugger": "off" },
       },
       {
+        // A fixture program ends when its parent closes stdin. An attached inspector keeps Bun running, so only an explicit exit ends it then.
+        files: ["src/testing/run-fixture.ts"],
+        rules: { "unicorn/no-process-exit": "off" },
+      },
+      {
         // These rows hold `·` beside a backslash. Bun before 1.5 escapes non-ASCII text in a String.raw template, so String.raw would change them there (efftui/no-non-ascii-string-raw).
         files: ["src/metrics/panes.test.ts", "src/metrics/views/charts/charts-app.test.tsx"],
         rules: { "unicorn/prefer-string-raw": "off" },

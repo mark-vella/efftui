@@ -2,6 +2,7 @@ import { setSystemTime } from "bun:test"
 import * as Array from "effect/Array"
 import * as BigInt from "effect/BigInt"
 import * as Clock from "effect/Clock"
+import * as Config from "effect/Config"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
@@ -10,12 +11,15 @@ import * as Layer from "effect/Layer"
 import type { AppLayer } from "@efftui/app/runtime.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
-import { checkoutTraces, reported, span, startedAt } from "@efftui/tracer/fixtures.ts"
+import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
 
-import { appConfigTestLayer, appLayerOn, appLayerWith } from "./app-layer.ts"
+import * as AppLayers from "./app-layer.ts"
 import { checkoutSession, attachableTo } from "./debug-session.ts"
-import { counter, frequency, gauge, observedHistogram, polledMetrics, summary } from "./metrics-app.ts"
+import * as MetricsApp from "./metrics-app.ts"
 import { serving } from "./populated-app.ts"
+
+/** Where the frame census writes its frames; it runs only when this is set. */
+export const censusDirectory = Effect.runSync(Config.String("EFFTUI_FRAME_CENSUS_DIR").pipe(Config.option))
 
 const frozenAt = DateTime.makeUnsafe("2026-09-21T14:00:00Z")
 
@@ -24,7 +28,7 @@ const frozenMillis = DateTime.toEpochMillis(frozenAt)
 const frozenNanos = BigInt.BigInt(frozenMillis) * 1_000_000n
 
 /** Holds `Date` at `frozenAt` while timers keep running. */
-export const freezeSystemTime = () => setSystemTime(new Date(frozenMillis))
+export const freezeSystemTime = () => setSystemTime(frozenMillis)
 
 export const thawSystemTime = () => setSystemTime()
 
@@ -44,18 +48,23 @@ export const frozenClock = Layer.effect(
   ),
 )
 
-const runningSpan = span({
+const runningSpan = TracerFixtures.span({
   spanId: "export",
   traceId: "trace-export",
   name: "Report.export",
-  status: startedAt(`${frozenNanos - 2_500_000_000n}`),
+  status: TracerFixtures.startedAt(`${frozenNanos - 2_500_000_000n}`),
 })
 
 const tracing = Layer.effectDiscard(
   SpanStore.use((store) =>
-    Effect.forEach([...checkoutTraces(6), runningSpan], (message) => store.ingest(reported(message)), {
-      discard: true,
-    }),
+    Effect.forEach(
+      [...TracerFixtures.checkoutTraces(6), runningSpan],
+      (message) => store.ingest(TracerFixtures.reported(message)),
+      {
+        concurrency: 1,
+        discard: true,
+      },
+    ),
   ),
 )
 
@@ -65,7 +74,7 @@ const poll = (
   latency: readonly [number, number, number, number],
   errors: number,
 ) => [
-  summary(
+  MetricsApp.summary(
     "db.query",
     [
       [0.5, 10 + requests],
@@ -74,8 +83,8 @@ const poll = (
     { count: latency[2] * 2, sum: latency[3] * 2, min: 1, max: 60 },
     { description: "Query time", attributes: { unit: "ms" } },
   ),
-  gauge("http.in_flight", inFlight),
-  observedHistogram(
+  MetricsApp.gauge("http.in_flight", inFlight),
+  MetricsApp.observedHistogram(
     "http.latency",
     [
       [10, latency[0]],
@@ -86,12 +95,14 @@ const poll = (
     { unit: "ms", route: "/checkout" },
     { description: "Request time" },
   ),
-  counter("http.requests", requests),
-  frequency("http.status", { "200": requests - errors, "500": errors }),
-  ...Array.map(Array.range(1, 30), (index) => counter(`queue.${`${index}`.padStart(2, "0")}.depth`, index * requests)),
+  MetricsApp.counter("http.requests", requests),
+  MetricsApp.frequency("http.status", { "200": requests - errors, "500": errors }),
+  ...Array.map(Array.range(1, 30), (index) =>
+    MetricsApp.counter(`queue.${`${index}`.padStart(2, "0")}.depth`, index * requests),
+  ),
 ]
 
-const polling = polledMetrics(
+const polling = MetricsApp.polledMetrics(
   [
     poll(0, 1, [0, 0, 0, 0], 0),
     poll(2, 3, [1, 2, 3, 45], 0),
@@ -108,15 +119,19 @@ const onFrozenClock = (layer: AppLayer): AppLayer => layer.pipe(Layer.provideMer
  * session to attach to, on a frozen clock and a server listening on port 34437. Its Span Stack folds `Payment.*` spans;
  * `settings` add to those of the config file.
  */
-export const censusApp = (settings: Parameters<typeof appConfigTestLayer>[0] = {}): AppLayer =>
+export const censusApp = (settings: Parameters<typeof AppLayers.appConfigTestLayer>[0] = {}): AppLayer =>
   onFrozenClock(
     attachableTo(checkoutSession, {
       base: tracing.pipe(
         Layer.provideMerge(serving(["checkout", "worker"])),
         Layer.provideMerge(polling),
         Layer.provideMerge(
-          appLayerWith(
-            appConfigTestLayer({ server: { port: 0 }, debug: { spanStackIgnoreList: ["Payment.*"] }, ...settings }),
+          AppLayers.appLayerWith(
+            AppLayers.appConfigTestLayer({
+              server: { port: 0 },
+              debug: { spanStackIgnoreList: ["Payment.*"] },
+              ...settings,
+            }),
           ),
         ),
       ),
@@ -124,4 +139,4 @@ export const censusApp = (settings: Parameters<typeof appConfigTestLayer>[0] = {
   )
 
 /** The app with no client, span, metric or debug session, on a frozen clock and a server listening on port 34437. */
-export const emptyCensusApp: AppLayer = onFrozenClock(serving([]).pipe(Layer.provideMerge(appLayerOn(0))))
+export const emptyCensusApp: AppLayer = onFrozenClock(serving([]).pipe(Layer.provideMerge(AppLayers.appLayerOn(0))))

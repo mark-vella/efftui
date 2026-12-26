@@ -82,27 +82,22 @@ const strokesOf = (input: string, tokens: KeyTokens, index = 0): Option.Option<R
     : parseKeyAt(input, index, tokens).pipe(
         Option.filter((parsed) => parsed.nextIndex > index && Array.isReadonlyArrayEmpty(parsed.unknownTokens ?? [])),
         Option.flatMap((parsed) =>
-          Option.map(strokesOf(input, tokens, parsed.nextIndex), (rest) => [
-            ...Array.map(parsed.parts, (part) => part.stroke),
-            ...rest,
-          ]),
+          strokesOf(input, tokens, parsed.nextIndex).pipe(
+            Option.map((rest) => [...Array.map(parsed.parts, (part) => part.stroke), ...rest]),
+          ),
         ),
       )
 
 const keyNamesOf = (input: string, tokens: KeyTokens) =>
-  Option.map(
-    strokesOf(input, tokens),
-    Array.map((stroke) => String.toLowerCase(stroke.name)),
-  )
+  strokesOf(input, tokens).pipe(Option.map(Array.map((stroke) => String.toLowerCase(stroke.name))))
 
 const isKeyName = (name: string) =>
   !/[\s\p{Cc}]/u.test(name) &&
   Option.exists(keyNamesOf(name, noTokens), (names) => Equal.equals(names, [String.toLowerCase(name)]))
 
 const usableKeyNames = (input: string, tokens: KeyTokens) =>
-  Option.filter(
-    keyNamesOf(input, tokens),
-    (names) => Array.isReadonlyArrayNonEmpty(names) && Array.every(names, isKeyName),
+  keyNamesOf(input, tokens).pipe(
+    Option.filter((names) => Array.isReadonlyArrayNonEmpty(names) && Array.every(names, isKeyName)),
   )
 
 const isOneKey = (input: string) => Option.exists(usableKeyNames(input, noTokens), (names) => names.length === 1)
@@ -111,22 +106,28 @@ const isUnshiftedCapital = (stroke: KeyStrokeInput) =>
   /^\p{Lu}$/u.test(stroke.name) && !(stroke.ctrl || stroke.shift || stroke.meta || stroke.super || stroke.hyper)
 
 const capitalsWrittenWithShift = (strokes: ReadonlyArray<KeyStrokeInput>) =>
-  Option.match(Array.findFirst(strokes, isUnshiftedCapital), {
-    onNone: () => true,
-    onSome: ({ name }) => `Expected lower-case key names; write "${name}" as "shift+${String.toLowerCase(name)}"`,
-  })
+  Array.findFirst(strokes, isUnshiftedCapital).pipe(
+    Option.match({
+      onNone: () => true,
+      onSome: (stroke) =>
+        `Expected lower-case key names; write "${stroke.name}" as "shift+${String.toLowerCase(stroke.name)}"`,
+    }),
+  )
 
 const lowerCaseKeys = Schema.makeFilter((input: string) =>
-  capitalsWrittenWithShift(Option.getOrElse(strokesOf(input, leaderPlaceholder), () => [])),
+  strokesOf(input, leaderPlaceholder).pipe(
+    Option.getOrElse(() => []),
+    capitalsWrittenWithShift,
+  ),
 )
 
 const KeyStroke = Schema.Struct({
   name: Schema.String.check(Schema.makeFilter(isKeyName, { message: 'Expected one key name, such as "x" or "tab"' })),
-  ctrl: Schema.optionalKey(Schema.Boolean),
-  shift: Schema.optionalKey(Schema.Boolean),
-  meta: Schema.optionalKey(Schema.Boolean),
-  super: Schema.optionalKey(Schema.Boolean),
-  hyper: Schema.optionalKey(Schema.Boolean),
+  ctrl: Schema.Boolean.pipe(Schema.optionalKey),
+  shift: Schema.Boolean.pipe(Schema.optionalKey),
+  meta: Schema.Boolean.pipe(Schema.optionalKey),
+  super: Schema.Boolean.pipe(Schema.optionalKey),
+  hyper: Schema.Boolean.pipe(Schema.optionalKey),
 }).check(Schema.makeFilter((stroke) => capitalsWrittenWithShift([stroke])))
 
 const KeySequence = Schema.String.check(
@@ -139,14 +140,16 @@ const KeySequence = Schema.String.check(
 const BindingObject = Schema.StructWithRest(
   Schema.Struct({
     key: Schema.Union([KeySequence, KeyStroke]),
-    event: Schema.optionalKey(Schema.Literals(["press", "release"])),
-    preventDefault: Schema.optionalKey(Schema.Boolean),
-    fallthrough: Schema.optionalKey(Schema.Boolean),
+    event: Schema.Literals(["press", "release"]).pipe(Schema.optionalKey),
+    preventDefault: Schema.Boolean.pipe(Schema.optionalKey),
+    fallthrough: Schema.Boolean.pipe(Schema.optionalKey),
   }),
   [Schema.Record(Schema.String, Schema.Unknown)],
 )
 
 const BindingItem = Schema.Union([KeySequence, KeyStroke, BindingObject])
+
+export type BindingValue = typeof BindingValue.Type
 
 export const BindingValue = Schema.Union([
   Schema.Literal(false),
@@ -155,14 +158,14 @@ export const BindingValue = Schema.Union([
   Schema.Array(BindingItem),
 ])
 
-export type BindingValue = typeof BindingValue.Type
-
 const exactlyOneLeaderKey = { message: 'Expected exactly one key for the leader, such as "ctrl+x" or "space"' }
 
 const LeaderKey = Schema.Union([
   Schema.String.check(Schema.makeFilter(isOneKey, exactlyOneLeaderKey), lowerCaseKeys),
   KeyStroke,
 ]).annotate(exactlyOneLeaderKey)
+
+export type Category = typeof Category.Type
 
 export const Category = Schema.Literals([
   "General",
@@ -177,8 +180,6 @@ export const Category = Schema.Literals([
   "Themes",
   "Help",
 ])
-
-export type Category = typeof Category.Type
 
 export const debugPaneLayers = ["context", "span-stack", "fibers", "breakpoints"] as const
 
@@ -244,8 +245,8 @@ type CommandDefinition = {
 
 type CommandOptions = {
   readonly layers: ReadonlyArray<LayerName>
-  readonly hint?: string
-  readonly pinned?: boolean
+  readonly hint?: string | undefined
+  readonly pinned?: boolean | undefined
 }
 
 const command =
@@ -546,12 +547,14 @@ export type CommandId = (typeof CommandMap)[keyof typeof CommandMap]
 
 const { [LEADER]: leader, ...commands } = Definitions
 
-export const KeybindOverrides = Schema.Struct({
-  ...Record.map(commands, (definition) => Schema.optionalKey(BindingValue).annotate({ description: definition.title })),
-  [LEADER]: Schema.optionalKey(LeaderKey).annotate({ description: leader.title }),
-}).annotate({ description: "Keybinding overrides" })
-
 export type KeybindOverrides = typeof KeybindOverrides.Type
+
+export const KeybindOverrides = Schema.Struct({
+  ...Record.map(commands, (definition) =>
+    BindingValue.pipe(Schema.optionalKey).annotate({ description: definition.title }),
+  ),
+  [LEADER]: LeaderKey.pipe(Schema.optionalKey).annotate({ description: leader.title }),
+}).annotate({ description: "Keybinding overrides" })
 
 export type Keybinds = BindingLookup<Renderable, KeyEvent>
 

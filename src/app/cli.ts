@@ -70,7 +70,7 @@ export class ServeUnavailable extends Schema.TaggedError<ServeUnavailable, { rea
 }
 
 const loadRenderer = Effect.tryPromise({
-  try: () => import("@opentui/core").then(({ resolveRenderLib }) => resolveRenderLib()),
+  try: () => import("@opentui/core").then((core) => core.resolveRenderLib()),
   catch: (cause) => RendererUnavailable.make({ cause }),
 })
 
@@ -139,31 +139,25 @@ const doctor = Command.make("doctor", {}, () =>
   }),
 ).pipe(Command.withDescription("Check that efftui can start on this machine"))
 
-const endpointOf = ({ apiUrl, password }: SessionRecord): RemoteEndpoint => ({ apiUrl, password })
+const endpointOf = (record: SessionRecord): RemoteEndpoint => ({ apiUrl: record.apiUrl, password: record.password })
+
+const startedSession = (port: number) =>
+  ensureSession(port).pipe(
+    Effect.catchTags({
+      IngestUnavailable: (unavailable) =>
+        liveSession(port).pipe(Effect.flatMap(Option.match({ onNone: () => unavailable, onSome: Effect.succeed }))),
+    }),
+  )
 
 const sessionToAttach = (port: number) =>
-  liveSession(port).pipe(
-    Effect.flatMap(
-      Option.match({
-        onSome: Effect.succeed,
-        onNone: () =>
-          ensureSession(port).pipe(
-            Effect.catchTag("IngestUnavailable", (unavailable) =>
-              liveSession(port).pipe(
-                Effect.flatMap(Option.match({ onNone: () => unavailable, onSome: Effect.succeed })),
-              ),
-            ),
-          ),
-      }),
-    ),
-  )
+  liveSession(port).pipe(Effect.flatMap(Option.match({ onNone: () => startedSession(port), onSome: Effect.succeed })))
 
 const stillCollecting = (port: number) =>
   liveSession(port).pipe(
     Effect.flatMap(
       Option.match({
         onNone: () => Console.error(`efftui: no session answers on port ${port}`),
-        onSome: ({ record }) => Console.log(`session ${record.pid} still collecting at ${record.apiUrl}`),
+        onSome: (session) => Console.log(`session ${session.record.pid} still collecting at ${session.record.apiUrl}`),
       }),
     ),
   )
@@ -181,7 +175,12 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const cwd = yield* fs.realPath(".").pipe(Effect.orElseSucceed(() => path.resolve(".")))
+
+  const cwd = yield* fs.realPath(".").pipe(
+    Effect.tapCause((cause) => Effect.logDebug("Could not resolve the working directory", cause)),
+    Effect.orElseSucceed(() => path.resolve(".")),
+  )
+
   const adopted = target.adopt || Option.isSome(target.session)
 
   const access = (info: { readonly port: number; readonly cwd: string }) =>
@@ -191,11 +190,14 @@ const tui = Effect.fnUntraced(function* (target: SessionTarget & { readonly embe
 
   const relocate = readSessionRecord(port).pipe(
     Effect.map(Option.map(endpointOf)),
+    Effect.tapCause((cause) => Effect.logDebug("Could not read the session record", cause)),
     Effect.orElseSucceed(Option.none<RemoteEndpoint>),
     Effect.provideContext(services),
   )
 
-  yield* tuiProgram((terminal) => remoteAppLayer(endpointOf(record), relocate, terminal, access)).pipe(
+  const endpoint = endpointOf(record)
+
+  yield* tuiProgram((terminal) => remoteAppLayer({ endpoint, relocate, access, terminal })).pipe(
     Effect.ensuring(stillCollecting(port).pipe(Effect.provideContext(services))),
   )
 })
@@ -218,6 +220,9 @@ const efftui = Command.make(
   Command.withDescription(packageJson.description),
   Command.withSubcommands([doctor, serve, eventsCommand, ...agentCommands]),
 )
+
+const isUnreportedFailure = (cause: Cause.Cause<unknown>) =>
+  !Cause.hasInterruptsOnly(cause) && cause.pipe(Cause.squash, Runtime.getErrorReported)
 
 const stopSignalIsClean: Runtime.Teardown = (exit, onExit) =>
   Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause) ? onExit(0) : Runtime.defaultTeardown(exit, onExit)
@@ -248,11 +253,7 @@ export const runCli = () => {
     Command.run(config),
     Effect.provideService(signalTeardown, teardown),
     Effect.provide([BunServices.layer, BunCrypto.layer]),
-    Effect.tapCause((cause) =>
-      Cause.hasInterruptsOnly(cause) || !Runtime.getErrorReported(Cause.squash(cause))
-        ? Effect.void
-        : Effect.logError(cause),
-    ),
+    Effect.tapCauseIf(isUnreportedFailure, Effect.logError),
     Effect.provideService(Logger.LogToStderr, true),
     BunRuntime.runMain({
       disableErrorReporting: true,

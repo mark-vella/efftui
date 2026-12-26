@@ -1,6 +1,8 @@
 import * as Array from "effect/Array"
+import * as Function from "effect/Function"
 import * as Option from "effect/Option"
 import * as Record from "effect/Record"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
 import { clientsRoutes } from "@efftui/clients/routes.ts"
@@ -10,9 +12,9 @@ import { tracerRoutes } from "@efftui/tracer/routes.ts"
 
 import { SurfaceId } from "./surfaces.ts"
 
-export const ViewId = Schema.Literals(["list", "tree", "operations", "heatmap", "waterfall", "flame", "charts"])
-
 export type ViewId = typeof ViewId.Type
+
+export const ViewId = Schema.Literals(["list", "tree", "operations", "heatmap", "waterfall", "flame", "charts"])
 
 export type View = {
   readonly title: string
@@ -48,9 +50,17 @@ const isCurrentViews = (current: Record.ReadonlyRecord<SurfaceId, ViewId>): curr
 
 export const CurrentViews = Schema.Record(SurfaceId, ViewId).pipe(Schema.refine(isCurrentViews))
 
-export const defaultViews = Schema.decodeSync(CurrentViews)(Record.map(surfaceViews, Array.headNonEmpty))
+export const defaultViews = Function.pipe(
+  Record.map(surfaceViews, Array.headNonEmpty),
+  Schema.decodeResult(CurrentViews),
+  Result.getOrThrow,
+)
 
-export const withView = (current: CurrentViews, surface: SurfaceId, view: ViewId): Option.Option<CurrentViews> =>
-  Option.liftPredicate(Record.set(current, surface, view), isCurrentViews)
+export const withView: {
+  (surface: SurfaceId, view: ViewId): (current: CurrentViews) => Option.Option<CurrentViews>
+  (current: CurrentViews, surface: SurfaceId, view: ViewId): Option.Option<CurrentViews>
+} = Function.dual(3, (current: CurrentViews, surface: SurfaceId, view: ViewId) =>
+  Option.liftPredicate(Record.set(current, surface, view), isCurrentViews),
+)
 
 export const switchesViews = (surface: SurfaceId) => viewsOf(surface).length > 1

@@ -1,3 +1,4 @@
+import * as Function from "effect/Function"
 import type * as Option from "effect/Option"
 import type { ReactNode } from "react"
 
@@ -15,13 +16,16 @@ import { useTheme } from "./use-theme.ts"
 
 const statusRows = 1
 
-export const useShownLayout = (measured: Split, kind: DetailsKind): Split => {
+export const useShownLayout: {
+  (kind: DetailsKind): (measured: Split) => Split
+  (measured: Split, kind: DetailsKind): Split
+} = Function.dual(2, function useShownLayout(measured: Split, kind: DetailsKind): Split {
   const terminal = useTerminalDimensions()
 
   return isMeasured(measured.main)
     ? measured
     : split({ columns: terminal.width, rows: Math.max(terminal.height - headerRows - statusRows, 0) }, kind)
-}
+})
 
 export const SplitPane = ({
   title,

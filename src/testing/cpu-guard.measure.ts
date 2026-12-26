@@ -3,6 +3,7 @@ import * as Array from "effect/Array"
 import * as Console from "effect/Console"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as Function from "effect/Function"
 import * as HashMap from "effect/HashMap"
 import * as Match from "effect/Match"
 import * as Number from "effect/Number"
@@ -12,13 +13,14 @@ import * as Schema from "effect/Schema"
 import * as DevToolsSchema from "effect/devtools/DevToolsSchema"
 import { cpus } from "node:os"
 
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { ClientId } from "@efftui/devtools/domain.ts"
 import { SpanTreeSync, SpanTreeVersion } from "@efftui/server/Api.ts"
 import { encodedSpanTreeSync } from "@efftui/server/span-sync.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
-import { someParent, spanJson, startedAt, succeededBetween } from "@efftui/tracer/fixtures.ts"
+import * as TracerFixtures from "@efftui/tracer/fixtures.ts"
 
-import { calibrate, calibrationBody, calibrationLines, decodeBulk, encodeBulk } from "./cpu-calibration.ts"
+import * as CpuCalibration from "./cpu-calibration.ts"
 import { it } from "./effect-test.ts"
 
 const ingestCeiling = 3.56
@@ -41,25 +43,30 @@ const base = 1_790_000_000_000_000_000
 
 const at = (offset: number) => `${base + offset * 1000}`
 
-const rootJson = spanJson({ spanId: "large.root", traceId: "large", name: "large.root", status: startedAt(at(0)) })
+const rootJson = TracerFixtures.spanJson({
+  spanId: "large.root",
+  traceId: "large",
+  name: "large.root",
+  status: TracerFixtures.startedAt(at(0)),
+})
 
 const childJson = (index: number, status: string) =>
-  spanJson({
+  TracerFixtures.spanJson({
     spanId: `child-${index}`,
     traceId: "large",
     name: "large.child",
     status,
-    parent: someParent(rootJson),
+    parent: TracerFixtures.someParent(rootJson),
     attributes: `[["child.index",${index}]]`,
   })
 
 const leafJson = (index: number, leaf: number, status: string) =>
-  spanJson({
+  TracerFixtures.spanJson({
     spanId: `leaf-${index}-${leaf}`,
     traceId: "large",
     name: "large.leaf",
     status,
-    parent: someParent(childJson(index, startedAt(at(index)))),
+    parent: TracerFixtures.someParent(childJson(index, TracerFixtures.startedAt(at(index)))),
     attributes: `[["leaf.index",${leaf}]]`,
   })
 
@@ -69,33 +76,36 @@ const largeTraceLines = (count: number): ReadonlyArray<string> => [
     const offset = index * 10_000
 
     return [
-      childJson(index, startedAt(at(offset))),
+      childJson(index, TracerFixtures.startedAt(at(offset))),
       ...Array.flatMap(Array.range(1, count), (leaf) => [
-        leafJson(index, leaf, startedAt(at(offset + leaf))),
-        leafJson(index, leaf, succeededBetween(at(offset + leaf), at(offset + leaf + 1))),
+        leafJson(index, leaf, TracerFixtures.startedAt(at(offset + leaf))),
+        leafJson(index, leaf, TracerFixtures.succeededBetween(at(offset + leaf), at(offset + leaf + 1))),
       ]),
-      childJson(index, succeededBetween(at(offset), at(offset + count + 2))),
+      childJson(index, TracerFixtures.succeededBetween(at(offset), at(offset + count + 2))),
     ]
   }),
 ]
 
-const decodeRequest = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.Request)))
+const decodeRequest = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.toCodecJson(DevToolsSchema.Request)))
 
-const ingestLine = (tree: SpanTree.SpanTree, line: string) =>
-  Match.valueTags(decodeRequest(line), {
+const ingestLine = (tree: SpanTree.SpanTree, line: string) => {
+  const request = CpuCalibration.codecValue(decodeRequest(line))
+
+  return Match.valueTags(request, {
     Ping: () => tree,
     MetricsSnapshot: () => tree,
     Span: (span) => SpanTree.ingest(tree, span, client),
     SpanEvent: (event) => SpanTree.ingest(tree, event, client),
   })
+}
 
 const Sync = Data.taggedEnum<SpanTreeSync>()
 
 const served = (tree: SpanTree.SpanTree) => encodedSpanTreeSync(Sync.Full({ version: SpanTreeVersion.make(1), tree }))
 
-const decodeSync = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.toCodecJson(SpanTreeSync)))
+const decodeSync = Schema.decodeUnknownExit(Schema.fromJsonString(Schema.toCodecJson(SpanTreeSync)))
 
-const received = (body: string) => SpanTree.restoreParents(decodeSync(body).tree)
+const received = (body: string) => SpanTree.restoreParents(CpuCalibration.codecValue(decodeSync(body)).tree)
 
 type Workload = {
   readonly lines: ReadonlyArray<string>
@@ -105,8 +115,8 @@ type Workload = {
 
 const workload = (count: number): Workload => ({
   lines: largeTraceLines(count),
-  stream: calibrationLines(count),
-  body: calibrationBody(count),
+  stream: CpuCalibration.calibrationLines(count),
+  body: CpuCalibration.calibrationBody(count),
 })
 
 const threadMillis = () => {
@@ -125,10 +135,13 @@ const measured = <A>(work: () => A) =>
     return [value, threadMillis() - before] as const
   })
 
-const round = Effect.fnUntraced(function* ({ lines, stream, body: reference }: Workload) {
-  const [, calibration] = yield* measured(() => calibrate(stream))
-  const [records, bulkDecode] = yield* measured(() => decodeBulk(reference))
-  const [, bulkEncode] = yield* measured(() => JSON.stringify(encodeBulk(records)))
+const round = Effect.fnUntraced(function* (load: Workload) {
+  const { lines, stream, body: reference } = load
+
+  const [, calibration] = yield* measured(() => CpuCalibration.calibrate(stream))
+  const [records, bulkDecode] = yield* measured(() => CpuCalibration.decodeBulk(reference))
+  // The encode baseline is JSON.stringify itself, so tsconfig.json turns globalJson off for this file.
+  const [, bulkEncode] = yield* measured(() => JSON.stringify(CpuCalibration.encodeBulk(records)))
   const [tree, ingest] = yield* measured(() => Array.reduce(lines, SpanTree.empty, ingestLine))
   const [body, encode] = yield* measured(() => served(tree))
   const [decodedTree, decode] = yield* measured(() => received(body))
@@ -145,7 +158,12 @@ const round = Effect.fnUntraced(function* ({ lines, stream, body: reference }: W
 
 const median = (values: Array.NonEmptyReadonlyArray<number>) => {
   const sorted = Array.sort(values, Order.Number)
-  const middle = Array.take(Array.drop(sorted, Math.ceil(sorted.length / 2) - 1), sorted.length % 2 === 0 ? 2 : 1)
+
+  const middle = Function.pipe(
+    sorted,
+    Array.drop(Math.ceil(sorted.length / 2) - 1),
+    Array.take(sorted.length % 2 === 0 ? 2 : 1),
+  )
 
   return Number.sumAll(middle) / middle.length
 }
@@ -153,9 +171,10 @@ const median = (values: Array.NonEmptyReadonlyArray<number>) => {
 const rounded = (value: number) => Number.round(value, 3)
 
 const shown = (ratios: ReadonlyArray<number>) =>
-  Array.join(
-    Array.map(ratios, (ratio) => `${rounded(ratio)}`),
-    ", ",
+  Function.pipe(
+    ratios,
+    Array.map((ratio) => `${rounded(ratio)}`),
+    Array.join(", "),
   )
 
 describe("cpu guard", () => {
@@ -166,11 +185,12 @@ describe("cpu guard", () => {
         const warm = workload(warmLeaves)
         const full = workload(leaves)
 
-        yield* Effect.forEach(Array.range(1, warmups), () => round(warm), { discard: true })
+        yield* Effect.forEach(Array.range(1, warmups), () => round(warm), { concurrency: 1, discard: true })
 
         const samples = yield* Effect.forEach(
           Array.makeBy(rounds, () => full),
           round,
+          { concurrency: 1 },
         )
 
         const ingestRounds = Array.map(samples, (sample) => sample.ingest)
@@ -179,9 +199,9 @@ describe("cpu guard", () => {
         const decode = median(decodeRounds)
 
         yield* Console.log(
-          JSON.stringify({
+          jsonLiteral({
             signal: "cpu-guard",
-            cpu: Option.match(Array.head(cpus()), { onNone: () => "unknown", onSome: ({ model }) => model }),
+            cpu: Option.match(Array.head(cpus()), { onNone: () => "unknown", onSome: (cpu) => cpu.model }),
             ingest: rounded(ingest),
             ingestCeiling,
             ingestRounds: Array.map(ingestRounds, rounded),

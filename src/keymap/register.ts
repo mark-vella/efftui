@@ -175,12 +175,12 @@ const commandRuns = (
     })
 
   const copyValue = (context: KeyContext) =>
-    Option.match(
-      Option.filter(ownerOf(detailsCopyOwners, context), () => detailsFocused(context)),
-      {
+    ownerOf(detailsCopyOwners, context).pipe(
+      Option.filter(() => detailsFocused(context)),
+      Option.match({
         onNone: () => sendSelection({ type: "VALUE.COPY" })(context),
         onSome: (owner) => registry.set(owner, { type: "DETAILS.COPY" }),
-      },
+      }),
     )
 
   const scrollDetails = (event: DetailsScroll) => (context: KeyContext) =>
@@ -329,13 +329,19 @@ const registerQuitClearsPendingSequence = (keymap: AppKeymap, keybinds: Keybinds
   })
 }
 
-export const registerAppKeymap = (
-  keymap: AppKeymap,
-  keybinds: Keybinds,
-  registry: AtomRegistry.AtomRegistry,
-  appActor: AppActor,
-  helpScroll: HelpScroll,
-) => {
+export const registerAppKeymap = ({
+  keymap,
+  keybinds,
+  registry,
+  appActor,
+  helpScroll,
+}: {
+  readonly keymap: AppKeymap
+  readonly keybinds: Keybinds
+  readonly registry: AtomRegistry.AtomRegistry
+  readonly appActor: AppActor
+  readonly helpScroll: HelpScroll
+}) => {
   const runs = commandRuns(registry, appEventSender(keymap, appActor), helpScroll)
 
   const disposers = [

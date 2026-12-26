@@ -3,6 +3,7 @@ import * as Config from "effect/Config"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import * as String from "effect/String"
@@ -26,32 +27,20 @@ export const ensureHome = Effect.fnUntraced(function* (port: number) {
   const home = yield* fs.makeTempDirectoryScoped({ prefix: "efftui-ensure-" })
   const counter = path.join(home, "spawned")
   const temporary = yield* Config.String("TMPDIR").pipe(Config.withDefault("/tmp"))
-  const environment = { ...(yield* environmentIn(home)), TMPDIR: temporary }
+  const serveEnvironment = yield* environmentIn(home)
+  const environment = { ...serveEnvironment, TMPDIR: temporary }
   const provider = ConfigProvider.fromUnknown(environment)
 
   yield* fs.writeFileString(counter, "")
 
-  const spawned = fs
-    .readFileString(counter)
-    .pipe(Effect.map((text) => Array.getSomes(Array.map(String.split(text.trim(), "\n"), (line) => decodePid(line)))))
-
-  yield* Effect.addFinalizer(() =>
-    stopSession(port).pipe(
-      Effect.andThen(spawned),
-      Effect.flatMap((pids) =>
-        Effect.forEach(pids, (pid) =>
-          isAlive(pid).pipe(
-            Effect.flatMap((alive) =>
-              alive
-                ? Effect.try({ try: () => process.kill(pid, "SIGKILL"), catch: () => "gone" as const })
-                : Effect.void,
-            ),
-          ),
-        ),
+  const spawned = fs.readFileString(counter).pipe(
+    Effect.map((text) =>
+      Function.pipe(
+        String.trim(text),
+        String.split("\n"),
+        Array.map((line) => decodePid(line)),
+        Array.getSomes,
       ),
-      Effect.provideService(ConfigProvider.ConfigProvider, provider),
-      Effect.provideService(EfftuiCommand, [process.execPath, countedProgram, counter]),
-      Effect.ignore,
     ),
   )
 
@@ -60,6 +49,24 @@ export const ensureHome = Effect.fnUntraced(function* (port: number) {
       Effect.provideService(ConfigProvider.ConfigProvider, provider),
       Effect.provideService(EfftuiCommand, [process.execPath, countedProgram, counter]),
     )
+
+  const killIfAlive = Effect.fnUntraced(function* (pid: Pid) {
+    const alive = yield* isAlive(pid)
+
+    if (alive) {
+      yield* Effect.try({ try: () => process.kill(pid, "SIGKILL"), catch: () => "gone" as const })
+    }
+  })
+
+  const stopEverySession = Effect.gen(function* () {
+    yield* stopSession(port)
+
+    const pids = yield* spawned
+
+    yield* Effect.forEach(pids, killIfAlive, { concurrency: 1, discard: true })
+  })
+
+  yield* Effect.addFinalizer(() => stopEverySession.pipe(within, Effect.ignore({ log: "Debug" })))
 
   return { home, environment, spawned, within }
 })

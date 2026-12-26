@@ -5,6 +5,7 @@ import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
+import * as Function from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
@@ -30,9 +31,9 @@ const decodeColors = Schema.decodeUnknownEffect(OmarchyColors)
 
 const settleTime = Duration.millis(200)
 
-const titleOf = (name: string) => Array.join(Array.map(String.split(name, "-"), String.capitalize), " ")
+const titleOf = (name: string) => Function.pipe(name, String.split("-"), Array.map(String.capitalize), Array.join(" "))
 
-const parseToml = (file: string) => (text: string) =>
+const parseToml = (file: string, text: string) =>
   Effect.try({ try: () => Bun.TOML.parse(text), catch: (cause) => OmarchyColorsNotParsed.make({ file, cause }) })
 
 const orNoneLogged =
@@ -41,9 +42,9 @@ const orNoneLogged =
     read.pipe(
       Effect.catch((error) =>
         Effect.logWarning(
-          `Could not load the Omarchy theme from ${file}. Check that the file is readable and valid.`,
+          "Could not load the Omarchy theme. Check that the file is readable and valid.",
           Cause.fail(error),
-        ).pipe(Effect.as(Option.none<A>())),
+        ).pipe(Effect.annotateLogs({ "theme.file": file }), Effect.as(Option.none<A>())),
       ),
     )
 
@@ -58,13 +59,13 @@ const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string
     )
 
   const custom = Effect.fn("OmarchyTheme.custom")(function* (name: string) {
-    const text = yield* contents(colorsFile)
+    const maybeText = yield* contents(colorsFile)
 
-    if (Option.isNone(text)) {
+    if (Option.isNone(maybeText)) {
       return Option.none<OmarchyCurrent>()
     }
 
-    const colors = yield* parseToml(colorsFile)(text.value).pipe(Effect.flatMap(decodeColors))
+    const colors = yield* parseToml(colorsFile, maybeText.value).pipe(Effect.flatMap(decodeColors))
 
     return Option.some({ title: titleOf(name), palette: fromOmarchyColors(colors) })
   }, orNoneLogged(colorsFile))
@@ -73,9 +74,9 @@ const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string
     isOmarchyThemeId(name) ? Effect.succeedSome(builtInThemes[name]) : custom(name)
 
   const read = Effect.gen(function* () {
-    const name = yield* contents(nameFile).pipe(orNoneLogged(nameFile))
+    const maybeName = yield* contents(nameFile).pipe(orNoneLogged(nameFile))
 
-    return yield* Option.match(name, {
+    return yield* Option.match(maybeName, {
       onNone: () => Effect.succeedNone,
       onSome: (themeName) => themeNamed(String.trim(themeName)),
     })
@@ -86,9 +87,9 @@ const following = (fs: FileSystem.FileSystem, path: Path.Path, directory: string
     Stream.catch((error) =>
       Stream.fromEffectDrain(
         Effect.logWarning(
-          `Could not watch Omarchy theme changes in ${directory}; automatic theme updates have stopped. Check access to the directory and restart efftui.`,
+          "Could not watch Omarchy theme changes; automatic theme updates have stopped. Check access to the directory and restart efftui.",
           Cause.fail(error),
-        ),
+        ).pipe(Effect.annotateLogs({ "theme.directory": directory })),
       ),
     ),
     Stream.debounce(settleTime),
@@ -114,7 +115,7 @@ export class OmarchyTheme extends Context.Service<
   {
     readonly current: Stream.Stream<Option.Option<OmarchyCurrent>>
   }
->()("efftui/theme/OmarchyTheme") {}
+>()("@markvella/efftui/theme/OmarchyTheme") {}
 
 export const omarchyThemeLayer = Layer.effect(
   OmarchyTheme,
@@ -122,16 +123,16 @@ export const omarchyThemeLayer = Layer.effect(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
 
-    const directory = yield* Config.String("HOME").pipe(
+    const maybeDirectory = yield* Config.String("HOME").pipe(
       Config.map((home) => path.join(home, ".local", "state", "omarchy", "current")),
       Config.option,
       Effect.orDie,
     )
 
     return OmarchyTheme.of({
-      current: Option.match(directory, {
+      current: Option.match(maybeDirectory, {
         onNone: () => Stream.succeed(Option.none()),
-        onSome: (home) => following(fs, path, home),
+        onSome: (directory) => following(fs, path, directory),
       }),
     })
   }),

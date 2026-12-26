@@ -26,7 +26,6 @@
  */
 import { test } from "bun:test"
 import type { TestOptions } from "bun:test"
-import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
@@ -53,7 +52,7 @@ const run = <A, E, R, E2>(body: Body<A, E, R | Scope.Scope>, layer: Layer.Layer<
     )
 
     if (Exit.isFailure(exit)) {
-      yield* Effect.forEach(Cause.prettyErrors(exit.cause), (error) => Effect.logError(error), { discard: true })
+      yield* Effect.logError("The test failed", exit.cause)
     }
 
     return yield* exit

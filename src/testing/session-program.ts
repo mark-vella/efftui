@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer"
 import * as Stream from "effect/Stream"
 
 import { BunCrypto, BunRuntime, BunServices } from "@effect/platform-bun"
+import { jsonLiteral } from "@efftui/debugger/json-literal.ts"
 import { DevToolsClients, serverStartedAtLaunch } from "@efftui/devtools/clients.ts"
 import { SessionEndpoint } from "@efftui/server/SessionEndpoint.ts"
 import { SpanStore } from "@efftui/tracer/SpanStore.ts"
@@ -34,7 +35,9 @@ const program = Effect.gen(function* () {
     Layer.mergeAll(serverStartedAtLaunch, spansFromEveryClient).pipe(
       Layer.provideMerge(
         Layer.effectDiscard(
-          SessionEndpoint.use(({ apiUrl, pid }) => Console.log(JSON.stringify({ apiUrl, pid, port }))),
+          SessionEndpoint.use((endpoint) =>
+            Console.log(jsonLiteral({ apiUrl: endpoint.apiUrl, pid: endpoint.pid, port })),
+          ),
         ),
       ),
       Layer.provideMerge(sessionApi({ server: { port } }, { XDG_STATE_HOME: stateHome })),

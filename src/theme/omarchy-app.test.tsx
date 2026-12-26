@@ -26,7 +26,7 @@ import type { TestRendererSetup } from "@opentui/core/testing"
 
 import { builtInThemes } from "./catalog.ts"
 
-setDefaultTimeout(Duration.toMillis(Duration.seconds(15)))
+Duration.seconds(15).pipe(Duration.toMillis, setDefaultTimeout)
 
 type Home = {
   readonly scope: Scope.Closeable
@@ -51,7 +51,9 @@ const homeConfiguredFor = (theme: string): Promise<Home> =>
   temporaryDirectory({ ".config/efftui/config.json": `{ "theme": "${theme}" }` })
 
 const appIn = (home: Home) =>
-  appLayer(terminalRecordingLayer(Ref.makeUnsafe<ReadonlyArray<string>>([]))).pipe(
+  Ref.makeUnsafe<ReadonlyArray<string>>([]).pipe(
+    terminalRecordingLayer,
+    appLayer,
     Layer.provideMerge(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({

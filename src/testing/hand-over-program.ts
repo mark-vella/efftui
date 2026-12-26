@@ -22,7 +22,11 @@ const program = Effect.gen(function* () {
   yield* Effect.promise(() => renderer.setupTerminal())
 
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const shellPressingCtrlC = ChildProcess.make("sh", ["-c", "trap '' INT; kill -INT 0; sleep 0.3"], { detached: false })
+
+  const shellPressingCtrlC = ChildProcess.make("sh", ["-c", "trap '' INT; kill -INT 0; sleep 0.3"], {
+    detached: false,
+    forceKillAfter: "5 seconds",
+  })
 
   const listenersBefore = yield* signalListeners
 

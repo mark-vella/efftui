@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test"
+import { expect } from "bun:test"
 import * as Array from "effect/Array"
 import * as Clock from "effect/Clock"
 import * as Console from "effect/Console"
@@ -18,9 +18,11 @@ import { BunServices } from "@effect/platform-bun"
 
 import { it, testEffect } from "./effect-test.ts"
 
-class Counter extends Context.Service<Counter, Ref.Ref<number>>()("testing/Counter") {}
+class Counter extends Context.Service<Counter, Ref.Ref<number>>()(
+  "@markvella/efftui/testing/effect-test.test/Counter",
+) {}
 
-const counted = testEffect(Layer.effect(Counter, Ref.make(0)))
+const counted = Ref.make(0).pipe(Layer.effect(Counter), testEffect)
 
 const spawning = testEffect(BunServices.layer)
 
@@ -35,6 +37,7 @@ const runTimeoutFixture = Effect.gen(function* () {
       cwd: path.resolve(import.meta.dirname, "..", ".."),
       env: { FORCE_COLOR: "0" },
       extendEnv: true,
+      forceKillAfter: "5 seconds",
     }),
   )
 
@@ -44,63 +47,71 @@ const runTimeoutFixture = Effect.gen(function* () {
   return { output, exitCode }
 })
 
-describe("effect-test runner", () => {
-  it.effect("it.effect runs on TestClock, so a forked hour-long sleep wakes once the clock is adjusted", () =>
+it.effect("it.effect runs on TestClock, so a forked hour-long sleep wakes once the clock is adjusted", () =>
+  Effect.gen(function* () {
+    const sleeper = yield* Effect.succeed("woke").pipe(Effect.delay("1 hour"), Effect.forkScoped)
+
+    yield* TestClock.adjust("1 hour")
+
+    const woken = yield* Fiber.join(sleeper)
+
+    expect(woken).toBe("woke")
+  }),
+)
+
+it.effect("a finalizer added in one test runs when that test ends", () =>
+  Effect.addFinalizer(() => Ref.update(closed, Array.append("closed"))),
+)
+
+it.effect("the next test sees the previous test's finalizer has run", () =>
+  Effect.gen(function* () {
+    const ran = yield* Ref.get(closed)
+
+    expect(ran).toEqual(["closed"])
+  }),
+)
+
+it.live("it.live reads the real clock", () =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis
+
+    expect(now).toBeGreaterThan(1_000_000)
+  }),
+)
+
+it.live("it.live captures Console output in TestConsole", () =>
+  Effect.gen(function* () {
+    yield* Console.log("hello")
+
+    const printed = yield* TestConsole.logLines
+
+    expect(printed).toEqual(["hello"])
+  }),
+)
+
+for (const round of [1, 2]) {
+  counted.effect(`testEffect builds its layer afresh for test ${round}`, () =>
     Effect.gen(function* () {
-      const sleeper = yield* Effect.sleep("1 hour").pipe(Effect.as("woke"), Effect.forkScoped)
+      const counter = yield* Counter
 
-      yield* TestClock.adjust("1 hour")
+      const count = yield* Ref.updateAndGet(counter, (built) => built + 1)
 
-      expect(yield* Fiber.join(sleeper)).toBe("woke")
+      expect(count).toBe(1)
     }),
   )
+}
 
-  it.effect("a finalizer added in one test runs when that test ends", () =>
-    Effect.addFinalizer(() => Ref.update(closed, Array.append("closed"))),
-  )
-
-  it.effect("the next test sees the previous test's finalizer has run", () =>
+spawning.live(
+  "a hang fails at its number or { timeout } budget with a TimeoutError, and its finalizer ran before the next test",
+  () =>
     Effect.gen(function* () {
-      expect(yield* Ref.get(closed)).toEqual(["closed"])
+      const { output, exitCode } = yield* runTimeoutFixture
+
+      expect(exitCode).toBe(ChildProcessSpawner.ExitCode(1))
+      expect(output).toContain("(fail) hangs past a number budget")
+      expect(output).toContain("(fail) hangs past a { timeout } budget")
+      expect(output.match(/TimeoutError: Operation timed out after '50ms'/gu)).toHaveLength(2)
+      expect(output).toContain(" 1 pass\n 2 fail\n")
     }),
-  )
-
-  it.live("it.live reads the real clock", () =>
-    Effect.gen(function* () {
-      expect(yield* Clock.currentTimeMillis).toBeGreaterThan(1_000_000)
-    }),
-  )
-
-  it.live("it.live captures Console output in TestConsole", () =>
-    Effect.gen(function* () {
-      yield* Console.log("hello")
-
-      expect(yield* TestConsole.logLines).toEqual(["hello"])
-    }),
-  )
-
-  for (const round of [1, 2]) {
-    counted.effect(`testEffect builds its layer afresh for test ${round}`, () =>
-      Effect.gen(function* () {
-        const counter = yield* Counter
-
-        expect(yield* Ref.updateAndGet(counter, (count) => count + 1)).toBe(1)
-      }),
-    )
-  }
-
-  spawning.live(
-    "a hang fails at its number or { timeout } budget with a TimeoutError, and its finalizer ran before the next test",
-    () =>
-      Effect.gen(function* () {
-        const { output, exitCode } = yield* runTimeoutFixture
-
-        expect(exitCode).toBe(ChildProcessSpawner.ExitCode(1))
-        expect(output).toContain("(fail) hangs past a number budget")
-        expect(output).toContain("(fail) hangs past a { timeout } budget")
-        expect(output.match(/TimeoutError: Operation timed out after '50ms'/gu)).toHaveLength(2)
-        expect(output).toContain(" 1 pass\n 2 fail\n")
-      }),
-    15_000,
-  )
-})
+  15_000,
+)
