@@ -154,6 +154,9 @@ Read `repos/effect/packages/effect/src/ui` and `repos/effect/packages/ui/opentui
 - Shared parts: `src/ui/text.ts` (the only file that may use `h.text`, `h.span` and the other text elements),
   `src/ui/overlay.ts`, `src/ui/measured.ts`, `src/ui/split-pane.ts`, `src/ui/shared.ts` and
   `src/keymap/KeyCommands.ts`. Add to one of them only what the view you are writing needs.
+- Draw the rows of a long table with `lazyElement` (`src/ui/lazy-element.ts`), so a cursor move builds only the rows it
+  changed. Every argument must keep its identity across a cursor move: memoize it on the tree or the body it comes from,
+  and test that. `src/tracer/views/operations/` is the example.
 - `src/app/Shell.ts` is the root component: it draws the whole screen, and its Model says where the user is (`at`, with
   its pure steps in `src/app/state.ts`). A fact that a pane and the header or the status line both show goes up from the
   pane as an event and back down as a prop, so every frame shows one value. `src/app/agreement.test.ts` checks this

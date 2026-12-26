@@ -1,6 +1,5 @@
 import * as Array from "effect/Array"
 import * as Function from "effect/Function"
-import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
 import * as OperationStats from "@efftui/tracer/OperationStats.ts"
@@ -16,7 +15,9 @@ export type OperationsPane = {
   readonly sortLabel: string
   readonly columnNotes: string
   readonly header: ReadonlyArray<OperationsTable.Segment>
-  readonly rows: ReadonlyArray<{ readonly name: string; readonly segments: ReadonlyArray<OperationsTable.Segment> }>
+  readonly rows: ReadonlyArray<OperationStats.Operation>
+  readonly columns: OperationsTable.TableLayout
+  readonly longestTotal: number
   readonly cursor: number
   readonly window: RowWindow
   readonly operationCount: number
@@ -28,8 +29,7 @@ export type OperationsPane = {
 export const operationsPane = (state: State.OperationsState): OperationsPane => {
   const operations = OperationStats.operations(state.tree)
   const rows = State.rowsOf(state)
-  const layout = State.layoutOf(state)
-  const longest = OperationsTable.longestTotal(operations)
+  const columns = State.layoutOf(state)
   const shown = Function.pipe(rows, Array.drop(state.scrollTop), Array.take(State.visibleRows(state)))
   const details = State.detailsOf(state)
 
@@ -37,11 +37,10 @@ export const operationsPane = (state: State.OperationsState): OperationsPane => 
     layout: State.splitOf(state),
     sortLabel: OperationsTable.sortLabel(state.sort),
     columnNotes: OperationsTable.columnNotes(operations),
-    header: OperationsTable.headerRow(layout, state.sort),
-    rows: Array.map(shown, (operation) => ({
-      name: operation.name,
-      segments: OperationsTable.tableRow(operation, layout, longest),
-    })),
+    header: OperationsTable.headerRow(columns, state.sort),
+    rows: shown,
+    columns,
+    longestTotal: OperationsTable.longestTotal(operations),
     cursor: State.cursorIndex(state.cursor) - state.scrollTop,
     window: {
       first: state.scrollTop,
@@ -50,7 +49,7 @@ export const operationsPane = (state: State.OperationsState): OperationsPane => 
       selected: Option.map(State.selectedOperation(state), () => State.cursorIndex(state.cursor)),
     },
     operationCount: operations.length,
-    spanCount: Number.sumAll(Array.map(operations, (operation) => operation.count)),
+    spanCount: OperationsTable.spanCount(operations),
     details,
     detailsTop: Details.shownOffset(state.detailsScroll, details.full.length, State.detailsRows(state)),
   }

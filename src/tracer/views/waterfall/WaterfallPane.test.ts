@@ -25,7 +25,7 @@ import { overflowHint } from "@efftui/ui/overflow.ts"
 
 import * as TimelineLayout from "./TimelineLayout.ts"
 import * as WaterfallPane from "./WaterfallPane.ts"
-import { timelinePane } from "./pane.ts"
+import { paneRow, timelinePane } from "./pane.ts"
 import * as State from "./state.ts"
 
 const nanosPerMilli = 1_000_000
@@ -81,8 +81,18 @@ const windowOf = (state: State.TimelineState) =>
 const boundsOf = (state: State.TimelineState) =>
   Option.map(state.framing, (framing) => [millisOf(framing.bounds.start), millisOf(framing.bounds.end)])
 
+const rowsOf = (state: State.TimelineState) =>
+  Option.match(timelinePane(state).rows, {
+    onNone: () => [],
+    onSome: ({ entries, selected: maybeSpanId, scale }) =>
+      Array.map(entries, (entry) => ({
+        ...paneRow(entry, scale),
+        isSelected: Option.contains(maybeSpanId, entry.node.spanId),
+      })),
+  })
+
 const rowTexts = (state: State.TimelineState) =>
-  Array.map(timelinePane(state).rows, (row) => `${row.isSelected ? ">" : " "}${row.name}`)
+  Array.map(rowsOf(state), (row) => `${row.isSelected ? ">" : " "}${row.name}`)
 
 const headerOf = (state: State.TimelineState): string => timelinePane(state).summary.full
 
@@ -191,8 +201,7 @@ const underCursor = (state: State.TimelineState) =>
     Array.get(Array.map(timelinePane(state).details.full, lineText), line),
   )
 
-const facts = (state: State.TimelineState) =>
-  Array.map(timelinePane(state).rows, (row) => `${row.duration} ${row.outcome}`)
+const facts = (state: State.TimelineState) => Array.map(rowsOf(state), (row) => `${row.duration} ${row.outcome}`)
 
 for (const { where, layer } of spanStores) {
   describe(where, () => {
@@ -241,6 +250,21 @@ for (const { where, layer } of spanStores) {
             "span: request",
             "parent: none, a root span",
           ])
+        }),
+      )
+
+      it.effect("moving the cursor keeps the values every row is drawn from, so the view reuses the rows", () =>
+        Effect.gen(function* () {
+          const { pane, state } = yield* startTimeline()
+          const moved = yield* after(pane, ["timeline.prev"], selected("request"))
+          const before = Option.getOrThrow(timelinePane(state).rows)
+          const now = Option.getOrThrow(timelinePane(moved).rows)
+
+          expect(now.scale.framing).toBe(before.scale.framing)
+          expect(now.scale.columns).toBe(before.scale.columns)
+          expect(now.scale.now).toBe(before.scale.now)
+          expect(now.entries).toHaveLength(2)
+          expect(Array.every(now.entries, (entry, index) => entry === before.entries[index])).toBe(true)
         }),
       )
 

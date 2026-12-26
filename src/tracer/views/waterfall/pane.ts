@@ -3,6 +3,7 @@ import * as Function from "effect/Function"
 import * as Number from "effect/Number"
 import * as Option from "effect/Option"
 
+import type { Viewport } from "@efftui/app/scroll.ts"
 import { ruler } from "@efftui/tracer/Ruler.ts"
 import * as SpanTree from "@efftui/tracer/SpanTree.ts"
 import { TraceScope } from "@efftui/tracer/TraceScope.ts"
@@ -33,7 +34,20 @@ export type PaneRow = {
   readonly outcome: SpanText.Outcome
   readonly tone: TimelineLayout.BarTone
   readonly runs: ReadonlyArray<Bars.BarRun>
-  readonly isSelected: boolean
+}
+
+/** What every row is drawn in. A cursor move keeps each of these values, so the view can reuse the rows drawn with them. */
+export type RowScale = {
+  readonly framing: State.Framing
+  readonly columns: Columns
+  readonly now: bigint
+}
+
+/** The visible spans in the pane's window, still to be drawn with `paneRow`. */
+export type ShownRows = {
+  readonly entries: ReadonlyArray<TimelineLayout.RowEntry>
+  readonly selected: Option.Option<string>
+  readonly scale: RowScale
 }
 
 export type Summary = {
@@ -50,7 +64,7 @@ export type TimelinePane = {
   readonly scopeAction: string
   readonly columns: Columns
   readonly ruler: string
-  readonly rows: ReadonlyArray<PaneRow>
+  readonly rows: Option.Option<ShownRows>
   readonly window: RowWindow
   readonly storeIsEmpty: boolean
   readonly details: Details.DetailsView
@@ -64,14 +78,17 @@ const fewestChartCells = 16
 
 const fixedCells = durationCells + outcomeCells
 
-export const columnsFor = (inner: number): Columns => {
+const columnsFor: (body: Viewport) => Columns = Function.memoize((body) => {
+  const { main, roomy } = LayoutBudget.split(body, "row")
+  const inner = LayoutBudget.inside(main, roomy).columns
+
   const chart = Number.max(
     Math.floor(inner * chartShare),
     Number.min(fewestChartCells, Number.max(inner - fixedCells, 0)),
   )
 
   return { name: Number.max(inner - fixedCells - chart, 0), chart: Bars.cells(chart) }
-}
+})
 
 const expansionOf = (row: TimelineLayout.TimelineRow): SpanText.Expansion => {
   if (!row.hasChildren) {
@@ -81,17 +98,27 @@ const expansionOf = (row: TimelineLayout.TimelineRow): SpanText.Expansion => {
   return row.isExpanded ? "expanded" : "collapsed"
 }
 
-const paneRow = (row: TimelineLayout.TimelineRow, chart: Bars.Cells, now: bigint): PaneRow => ({
-  spanId: row.spanId,
-  name: DisplayText.displayText(`${"  ".repeat(row.depth)}${SpanText.expansionMarkers[expansionOf(row)]} ${row.label}`),
-  duration: SpanText.durationText(row.status, now),
-  outcome: SpanText.outcomeOf(row.status),
-  tone: row.tone,
-  runs: Option.match(row.bar, {
-    onNone: () => [{ text: " ".repeat(chart), fg: "row", bg: "row" }],
-    onSome: (bar) => Bars.paint(bar, chart),
-  }),
-  isSelected: row.isSelected,
+export const paneRow: {
+  (scale: RowScale): (entry: TimelineLayout.RowEntry) => PaneRow
+  (entry: TimelineLayout.RowEntry, scale: RowScale): PaneRow
+} = Function.dual(2, (entry: TimelineLayout.RowEntry, scale: RowScale): PaneRow => {
+  const { framing, now } = scale
+  const { chart } = scale.columns
+  const row = TimelineLayout.row(entry, { bounds: framing.bounds, window: framing.window, width: chart, now })
+
+  return {
+    spanId: row.spanId,
+    name: DisplayText.displayText(
+      `${"  ".repeat(row.depth)}${SpanText.expansionMarkers[expansionOf(row)]} ${row.label}`,
+    ),
+    duration: SpanText.durationText(row.status, now),
+    outcome: SpanText.outcomeOf(row.status),
+    tone: row.tone,
+    runs: Option.match(row.bar, {
+      onNone: () => [{ text: " ".repeat(chart), fg: "row", bg: "row" }],
+      onSome: (bar) => Bars.paint(bar, chart),
+    }),
+  }
 })
 
 const rootOf = (state: State.TimelineState) =>
@@ -210,30 +237,15 @@ const scopeActionOf = (state: State.TimelineState) =>
 
 export const timelinePane = (state: State.TimelineState): TimelinePane => {
   const layout = State.layoutOf(state)
-  const columns = columnsFor(LayoutBudget.inside(layout.main, layout.roomy).columns)
+  const columns = columnsFor(state.body)
   const order = TimelineLayout.rowOrder(state.tree, state.scope, state.expanded)
   const details = State.detailsOf(state)
 
-  const rows = Option.match(state.framing, {
-    onNone: () => [],
-    onSome: (framing) =>
-      Function.pipe(
-        TimelineLayout.rows(
-          {
-            tree: state.tree,
-            scope: state.scope,
-            expanded: state.expanded,
-            selected: Option.map(state.selection, (selection) => selection.spanId),
-            bounds: framing.bounds,
-            window: framing.window,
-            width: columns.chart,
-            now: state.now,
-          },
-          { start: state.scrollTop, count: LayoutBudget.tableRows(layout) },
-        ),
-        Array.map((row) => paneRow(row, columns.chart, state.now)),
-      ),
-  })
+  const maybeRows = Option.map(state.framing, (framing) => ({
+    entries: order.slice(state.scrollTop, state.scrollTop + LayoutBudget.tableRows(layout)),
+    selected: Option.map(state.selection, (selection) => selection.spanId),
+    scale: { framing, columns, now: state.now },
+  }))
 
   return {
     layout,
@@ -246,10 +258,10 @@ export const timelinePane = (state: State.TimelineState): TimelinePane => {
       onNone: () => " ".repeat(columns.chart),
       onSome: (framing) => ruler(framing.window, columns.chart, State.originOf(state, framing.bounds).at),
     }),
-    rows,
+    rows: maybeRows,
     window: {
       first: state.scrollTop,
-      shown: rows.length,
+      shown: Option.match(maybeRows, { onNone: () => 0, onSome: (shown) => shown.entries.length }),
       total: order.length,
       selected: Option.map(state.selection, (selection) => selection.index),
     },

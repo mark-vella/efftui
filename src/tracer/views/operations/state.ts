@@ -50,14 +50,22 @@ export const rowsOf = (state: OperationsState) =>
 
 export const splitOf = (state: OperationsState) => LayoutBudget.split(state.body, "row")
 
-export const layoutOf = (state: OperationsState) => {
-  const layout = splitOf(state)
+const layoutFor: (
+  operations: ReadonlyArray<OperationStats.Operation>,
+) => (body: Viewport) => OperationsTable.TableLayout = Function.memoize((operations) =>
+  Function.memoize((body) => {
+    const { main, roomy } = LayoutBudget.split(body, "row")
 
-  return OperationsTable.tableLayout({
-    width: LayoutBudget.inside(layout.main, layout.roomy).columns,
-    widestName: OperationsTable.longestName(OperationStats.operations(state.tree)),
-  })
-}
+    return OperationsTable.tableLayout({
+      width: LayoutBudget.inside(main, roomy).columns,
+      widestName: OperationsTable.longestName(operations),
+    })
+  }),
+)
+
+/** The table's columns; the same tree and body return the same layout, so the view can reuse the rows drawn with it. */
+export const layoutOf = (state: OperationsState) =>
+  Function.pipe(state.body, layoutFor(OperationStats.operations(state.tree)))
 
 export const visibleRows = Function.flow(splitOf, LayoutBudget.tableRows)
 

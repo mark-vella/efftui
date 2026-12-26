@@ -15,15 +15,17 @@ import { onCommands } from "@efftui/keymap/KeyCommands.ts"
 import { CommandMap } from "@efftui/keymap/keybind.ts"
 import type { HexColor, Theme } from "@efftui/theme/palette.ts"
 import { warmSubtreeStats } from "@efftui/tracer/OperationStats.ts"
+import type { Operation } from "@efftui/tracer/OperationStats.ts"
 import { storeTrees } from "@efftui/tracer/SpanStore.ts"
 import { SpanTreeSchema } from "@efftui/tracer/SpanTree.ts"
 import { plural } from "@efftui/ui/display-text.ts"
+import { lazyElement } from "@efftui/ui/lazy-element.ts"
 import { overflowHint } from "@efftui/ui/overflow.ts"
 import * as Shared from "@efftui/ui/shared.ts"
 import { shownLayout, splitPane } from "@efftui/ui/split-pane.ts"
 import { safeText, textLine } from "@efftui/ui/text.ts"
 
-import type { Ink, Segment } from "./OperationsTable.ts"
+import * as OperationsTable from "./OperationsTable.ts"
 import { operationsPane } from "./pane.ts"
 import type { OperationsPane as OperationsPaneView } from "./pane.ts"
 import * as State from "./state.ts"
@@ -50,7 +52,7 @@ const treeChanges = Subscription.make(
 
 type H = OpenTui.H<Message>
 
-const inks = (theme: Theme, row: HexColor): Record<Ink, HexColor> => ({
+const inks = (theme: Theme, row: HexColor): Record<OperationsTable.Ink, HexColor> => ({
   text: theme.text,
   muted: theme.textMuted,
   accent: theme.accent,
@@ -63,7 +65,11 @@ const inks = (theme: Theme, row: HexColor): Record<Ink, HexColor> => ({
 const segmentsRow = (
   h: H,
   theme: Theme,
-  row: { readonly key: string; readonly segments: ReadonlyArray<Segment>; readonly background: HexColor },
+  row: {
+    readonly key: string
+    readonly segments: ReadonlyArray<OperationsTable.Segment>
+    readonly background: HexColor
+  },
 ) => {
   const colors = inks(theme, row.background)
   const drawn = Array.filter(row.segments, (segment) => segment.text.length > 0)
@@ -79,6 +85,20 @@ const segmentsRow = (
       ),
     )
 }
+
+const operationRow = (
+  h: H,
+  operation: Operation,
+  columns: OperationsTable.TableLayout,
+  longestTotal: number,
+  underCursor: boolean,
+  theme: Theme,
+) =>
+  segmentsRow(h, theme, {
+    key: `operation ${operation.name}`,
+    segments: OperationsTable.tableRow(operation, columns, longestTotal),
+    background: underCursor ? theme.selection : theme.background,
+  })
 
 const noSpans = (h: H, theme: Theme) =>
   h.box
@@ -96,12 +116,8 @@ const summaryText = (pane: OperationsPaneView) =>
 
 const operationsTable = (h: H, theme: Theme, pane: OperationsPaneView) => [
   segmentsRow(h, theme, { key: "header", segments: pane.header, background: theme.background }),
-  ...Array.map(pane.rows, (row, index) =>
-    segmentsRow(h, theme, {
-      key: `operation ${row.name}`,
-      segments: row.segments,
-      background: index === pane.cursor ? theme.selection : theme.background,
-    }),
+  ...Array.map(pane.rows, (operation, index) =>
+    lazyElement(h, operationRow, operation, pane.columns, pane.longestTotal, index === pane.cursor, theme),
   ),
   h.box.style({ flexGrow: 1 }),
   textLine(h, { fg: theme.textMuted }, overflowHint(pane.window)),
